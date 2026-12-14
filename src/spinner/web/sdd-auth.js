@@ -19,13 +19,17 @@
 (function () {
   "use strict";
 
-  const SESSION = "spinner-sdd-session"; // {access, refresh, idToken, exp, refreshExp}
+  // Only the short-lived access token and its expiry are kept in this tab's sessionStorage, so a
+  // reload keeps working for a few minutes. The refresh and ID tokens stay in memory: a script that
+  // got into the page could read sessionStorage, and a refresh token would outlive the tab.
+  const SESSION = "spinner-sdd-session"; // {access, exp, had}
   const PENDING = "spinner-sdd-pending"; // {state, verifier, back, preload}
   const RETURN_PARAMS = ["code", "state", "session_state", "iss", "error", "error_description"];
   const local = location.protocol === "file:";
 
   let config = null;
   let session = readJson(sessionStorage, SESSION);
+  if (session) session = { access: session.access, exp: session.exp, had: true };
   let returnedCode = null;
   let returnError = null;
   let refreshing = null;
@@ -77,6 +81,21 @@
     preload = localStorage.getItem("spinnerPreload");
   } catch (_e) {}
 
+  function preloadHash() {
+    try {
+      const cfg = preload ? JSON.parse(preload) : null;
+      if (!cfg || typeof cfg.edgeText !== "string" || !cfg.edgeText.trim()) return "";
+      const data = { text: cfg.edgeText };
+      if (cfg.iterations != null) data.iterations = Number(cfg.iterations);
+      if (cfg.device) data.device = String(cfg.device);
+      if (cfg.includeNovel != null) data.includeNovel = !!cfg.includeNovel;
+      const utf8 = new TextEncoder().encode(JSON.stringify(data));
+      return `#data=${b64url(utf8)}`;
+    } catch (_e) {
+      return "";
+    }
+  }
+
   // ---- PKCE helpers
   function b64url(bytes) {
     let s = "";
@@ -95,7 +114,7 @@
   const endpoint = (name) => `${config.issuer}/protocol/openid-connect/${name}`;
   const redirectUri = () => `${config.site}/`;
 
-  async function signIn() {
+  async function signIn(secondFactor) {
     const verifier = randomString(48);
     const st = randomString(24);
     writeJson(sessionStorage, PENDING, { state: st, verifier, back: location.pathname + location.search + location.hash, preload });
@@ -108,6 +127,8 @@
       code_challenge: await challengeOf(verifier),
       code_challenge_method: "S256",
     });
+    // The Console asks for a second factor for SPINNER: ask SDD sign-in for it.
+    if (secondFactor === true && Array.isArray(config.mfa_acr) && config.mfa_acr.length) q.set("acr_values", config.mfa_acr.join(" "));
     location.assign(`${endpoint("auth")}?${q}`);
   }
 
@@ -121,7 +142,7 @@
 
   function setSession(s) {
     session = s;
-    writeJson(sessionStorage, SESSION, s);
+    writeJson(sessionStorage, SESSION, s ? { access: s.access, exp: s.exp, had: true } : null);
   }
 
   async function tokenRequest(fields) {
@@ -215,8 +236,12 @@
         open.target = "_blank";
         actions.append(open, link("Join SDD", config.signup_url));
       } else {
-        actions.append(button("Sign in", signIn, true), link("Join SDD", config.signup_url));
+        actions.append(button("Sign in", () => signIn(false), true), link("Join SDD", config.signup_url));
       }
+    } else if (code === "second_factor") {
+      title.textContent = "Sign in with your second factor";
+      text.textContent = message || "SPINNER asks for a second sign-in step.";
+      actions.append(button("Sign in again", () => signIn(true), true), button("Sign out", signOut));
     } else if (code === "join") {
       title.textContent = "Join SPINNER";
       text.textContent = message || "Join SPINNER in SDD Console first: it takes one click.";
@@ -261,7 +286,11 @@
 
   // ---- Start
   async function check() {
+    const hadSession = !!session;
     const token = await freshToken();
+    // Signed in earlier in this tab, and the access token ran out over a reload: SDD sign-in still
+    // knows them, so go straight back through it rather than asking again.
+    if (!token && hadSession && !returnError && !framed()) return signIn();
     if (!token) return showWall("sign_in", returnError ? "Signing in didn't finish. Try again." : "");
     let r, body;
     try {
@@ -292,8 +321,10 @@
     }
     if (!config || config.sign_in !== "required") return;
     if (config.site && location.origin !== config.site) {
-      // Sign-in returns only to SPINNER's own site (spinner.smartdrugdiscovery.org).
-      location.replace(config.site + location.pathname + location.search + location.hash);
+      // Sign-in returns only to SPINNER's own site (spinner.smartdrugdiscovery.org). A network handed
+      // over from GeneTerrain sits in this site's localStorage, which the other site can't read, so
+      // it travels in the address as a #data= deep link (only when the address carries none).
+      location.replace(config.site + location.pathname + location.search + (location.hash || preloadHash()));
       return new Promise(() => {});
     }
     if (returnedCode) {
@@ -324,7 +355,7 @@
     refused(body) {
       if (!config || !body || !body.code) return false;
       if (body.code === "sign_in") setSession(null);
-      if (["sign_in", "join", "level", "suspended", "paused", "unavailable", "not_set_up"].includes(body.code)) {
+      if (["sign_in", "second_factor", "join", "level", "suspended", "paused", "unavailable", "not_set_up"].includes(body.code)) {
         showWall(body.code, body.error);
         return true;
       }

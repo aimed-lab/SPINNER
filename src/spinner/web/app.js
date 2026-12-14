@@ -1112,7 +1112,7 @@ function renderTable() {
     });
     const edgeName = edgeLabel(edge);
     row.innerHTML = `
-      <td><strong>${edgeName}</strong><br>${edgeIds.has(edge.id) ? '<span class="badge">shown</span>' : '<span class="rank">hidden</span>'}</td>
+      <td><strong>${escapeHtml(edgeName)}</strong><br>${edgeIds.has(edge.id) ? '<span class="badge">shown</span>' : '<span class="rank">hidden</span>'}</td>
       <td>${fmt(edge.rawWeight)}<br><span class="rank">#${edge.rawRank || "-"}</span></td>
       <td>${fmt(edge.wiper1 && edge.wiper1.score)}<br><span class="rank">#${(edge.wiper1 && edge.wiper1.rank) || "-"}</span></td>
       <td>${fmt(edge.wiper2 && edge.wiper2.score)}<br><span class="rank">#${(edge.wiper2 && edge.wiper2.rank) || "-"}</span></td>
@@ -1196,7 +1196,7 @@ function renderSelected() {
     lines.forEach(([label, value]) => {
       const div = document.createElement("div");
       div.className = "detailLine";
-      div.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+      div.innerHTML = `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`;
       els.selected.appendChild(div);
     });
     return;
@@ -1222,7 +1222,7 @@ function renderSelected() {
   lines.forEach(([label, value]) => {
     const div = document.createElement("div");
     div.className = "detailLine";
-    div.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+    div.innerHTML = `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`;
     els.selected.appendChild(div);
   });
 }

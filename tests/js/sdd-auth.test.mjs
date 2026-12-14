@@ -36,6 +36,18 @@ const assert = (c, m) => { if (!c) { throw new Error(m); } };
 await run("off does nothing", { href: "https://spinner.x/?edges=a", me: () => json(200, { signIn: { ...cfg, sign_in: "off" }, allowed: true }), expect: ({ h, body }) => { assert(Object.keys(h).length === 0); assert(body.children.length === 0); } });
 await run("not signed in shows wall", { href: "https://spinner.x/#data=abc", me: () => json(200, { signIn: cfg, signedIn: false }), expect: ({ h, body }) => { assert(!h.Authorization); assert(body.children.length === 1, "wall"); } });
 await run("other host goes to the site", { href: "https://spinner.aimed.org/?edges=z#data=1", me: () => json(200, { signIn: cfg }), expect: ({ loc }) => assert(loc.replaced === "https://spinner.x/?edges=z#data=1", loc.replaced) });
+await run("other host carries a GeneTerrain hand-off in the address", {
+  href: "https://spinner.aimed.org/",
+  local: { spinnerPreload: JSON.stringify({ edgeText: "A\tB\t0.9\nΩ\tC\t0.5", iterations: 40, includeNovel: true }) },
+  me: () => json(200, { signIn: cfg }),
+  expect: ({ loc }) => {
+    const u = new URL(loc.replaced);
+    assert(u.origin === "https://spinner.x", loc.replaced);
+    const data = new URLSearchParams(u.hash.slice(1)).get("data");
+    const obj = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
+    assert(obj.text === "A\tB\t0.9\nΩ\tC\t0.5" && obj.iterations === 40 && obj.includeNovel === true, JSON.stringify(obj));
+  },
+});
 await run("return restores address and exchanges code", {
   href: "https://spinner.x/?code=C1&state=S1&session_state=x&iss=y",
   session: { "spinner-sdd-pending": JSON.stringify({ state: "S1", verifier: "V1", back: "/?edges=https%3A%2F%2Fa#data=Zz", preload: "{\"edgeText\":\"A\"}" }) },
@@ -50,13 +62,35 @@ await run("stray code with wrong state is stripped, not used", {
   token: () => { throw new Error("must not exchange"); },
   expect: ({ afterSync, h }) => { assert(afterSync === "https://spinner.x/?edges=k", afterSync); assert(!h.Authorization); },
 });
-await run("expired token is refreshed", {
-  href: "https://spinner.x/",
-  session: { "spinner-sdd-session": JSON.stringify({ access: "OLD", refresh: "RT", exp: Date.now() - 1000, refreshExp: Date.now() + 100000 }) },
-  me: (o) => json(200, { signIn: cfg, signedIn: true, allowed: true }),
-  token: (o) => { assert(String(o.body).includes("grant_type=refresh_token")); return json(200, { access_token: "NEW", expires_in: 300 }); },
-  expect: ({ h }) => assert(h.Authorization === "Bearer NEW", JSON.stringify(h)),
+await run("an access token that ran out over a reload goes back through sign-in", {
+  href: "https://spinner.x/?edges=r",
+  session: { "spinner-sdd-session": JSON.stringify({ access: "OLD", refresh: "RT-from-an-old-version", exp: Date.now() - 1000 }) },
+  me: () => json(200, { signIn: cfg, signedIn: false }),
+  token: () => { throw new Error("must not use a refresh token from storage"); },
+  expect: ({ loc, ctx }) => {
+    assert(loc.assigned && loc.assigned.startsWith("https://auth.x/realms/sdd/protocol/openid-connect/auth?"), String(loc.assigned));
+    assert(JSON.parse(ctx.sessionStorage.getItem("spinner-sdd-pending")).back === "/?edges=r");
+  },
 });
+{
+  let calls = 0;
+  await run("the refresh token stays in memory and refreshes there", {
+    href: "https://spinner.x/?code=C2&state=S2",
+    session: { "spinner-sdd-pending": JSON.stringify({ state: "S2", verifier: "V2", back: "/" }) },
+    me: () => json(200, { signIn: cfg, signedIn: true, allowed: true }),
+    token: (o) => {
+      calls += 1;
+      if (calls === 1) return json(200, { access_token: "SHORT", refresh_token: "RT", id_token: "IT", expires_in: 1, refresh_expires_in: 1800 });
+      assert(String(o.body).includes("grant_type=refresh_token") && String(o.body).includes("refresh_token=RT"), String(o.body));
+      return json(200, { access_token: "NEW", refresh_token: "RT2", expires_in: 300 });
+    },
+    expect: ({ h, ctx }) => {
+      assert(h.Authorization === "Bearer NEW", JSON.stringify(h));
+      const stored = ctx.sessionStorage.getItem("spinner-sdd-session");
+      assert(!/RT|IT/.test(stored), stored);
+    },
+  });
+}
 await run("not allowed shows join wall", {
   href: "https://spinner.x/",
   session: { "spinner-sdd-session": JSON.stringify({ access: "AT", exp: Date.now() + 100000 }) },

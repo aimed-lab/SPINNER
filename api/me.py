@@ -36,15 +36,20 @@ def answer(headers) -> tuple[int, dict]:
         claims = sdd_gate.verify_token(token, s)
     except sdd_gate.GateError as err:
         return err.status, {**base, "signedIn": False, "allowed": False, "code": err.code, "error": err.message}
+    except Exception:
+        return 503, {**base, "signedIn": False, "allowed": False, "code": "unavailable", "error": "SPINNER can't check your sign-in right now."}
     name = str(claims.get("name") or claims.get("preferred_username") or "")[:120]
     if not s["required"]:
         return 200, {**base, "signedIn": True, "allowed": True, "name": name}
     try:
         outcome = sdd_gate.decide(claims["sub"], s)
+        sdd_gate.require_second_factor(claims, outcome, s)
     except sdd_gate.GateError as err:
-        # 403 (not open to them) and 503 (can't check) still come back as one answer the page reads.
-        status = 200 if err.status == 403 else err.status
+        # Not open to them (403), or a second factor needed: one answer the page reads and explains.
+        status = 200 if err.status == 403 or err.code == "second_factor" else err.status
         return status, {**base, "signedIn": True, "allowed": False, "name": name, "code": err.code, "error": err.message}
+    except Exception:
+        return 503, {**base, "signedIn": True, "allowed": False, "name": name, "code": "unavailable", "error": "SPINNER can't check your access right now."}
     return 200, {**base, "signedIn": True, "allowed": True, "name": name, "level": outcome.get("level")}
 
 

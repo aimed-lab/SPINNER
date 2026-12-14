@@ -22,6 +22,13 @@ The hosted site can require sign-in with an SDD account.
   the sign-in round trip. The page signs in only on
   spinner.smartdrugdiscovery.org; spinner.aimed-lab.org sends people there.
   Inside another site's frame it offers to open SPINNER in its own tab.
+- When SDD Console asks for a second factor for SPINNER, a sign-in without one
+  is sent back through SDD sign-in to add it.
+- The page keeps only the short-lived access token in the tab; the refresh and
+  ID tokens stay in memory.
+- Fixed: an edge's node names in the results table and the selection details
+  were written into the page without escaping, so a crafted network could run
+  script in SPINNER's page. They are escaped now, like node names already were.
 - The local `spinner-web` server and a page opened from disk stay open.
 
 ## 1.145 - 2026-12-01

@@ -261,7 +261,9 @@ def test_level_and_active_access_let_someone_in(fake):
 @pytest.mark.parametrize(
     "setup, code",
     [
-        (lambda f: setattr(f, "this_app", False), "level"),
+        (lambda f: (setattr(f, "this_app", False), setattr(f, "level", "card")), "level"),
+        # A developer whose level reaches SPINNER, told it isn't for them: the Console paused it.
+        (lambda f: (setattr(f, "this_app", False), setattr(f, "access", [])), "paused"),
         (lambda f: setattr(f, "access", []), "join"),
         (lambda f: setattr(f, "access", [{"app": "spinner", "state": "invited"}]), "join"),
         (lambda f: setattr(f, "access", [{"app": "spinner", "state": "suspended"}]), "suspended"),
@@ -414,6 +416,7 @@ def test_me_tells_the_page_how_to_sign_in(fake, monkeypatch):
     status, body = me.answer({"Authorization": f"Bearer {token()}"})
     assert status == 200 and body["allowed"] is True and body["name"] == "Ada Lovelace" and body["level"] == "developer"
     fake.this_app = False
+    fake.level = "account"
     status, body = me.answer({"Authorization": f"Bearer {token({'sub': 'person-3'})}"})
     assert status == 200 and body["allowed"] is False and body["code"] == "level"
     status, body = me.answer({"Authorization": f"Bearer {token({'azp': 'studio'})}"})
@@ -425,3 +428,48 @@ def test_me_with_sign_in_off(fake, monkeypatch):
     me = _load("me", monkeypatch)
     status, body = me.answer({})
     assert status == 200 and body["allowed"] is True and body["signIn"]["sign_in"] == "off"
+
+
+# ---------------------------------------------------------------------------
+# Review fixes
+# ---------------------------------------------------------------------------
+
+
+def test_the_consoles_second_factor_setting_is_enforced(analyze, fake, monkeypatch):
+    fake.access = [{"app": "spinner", "state": "active", "second_factor_required": True}]
+    monkeypatch.setattr(sdd_gate.time, "time", lambda: 1_000_000)
+    status, _head, body = _post(analyze, {"Authorization": f"Bearer {token({'acr': '1'})}"})
+    assert status == 401 and body["code"] == "second_factor"
+    status, _head, body = _post(analyze, {"Authorization": f"Bearer {token({'acr': '2'})}"})
+    assert status == 200 and body["ok"]
+    me = _load("me", monkeypatch)
+    status, body = me.answer({"Authorization": f"Bearer {token({'acr': '1'})}"})
+    assert status == 200 and body["allowed"] is False and body["code"] == "second_factor"
+    assert body["signIn"]["mfa_acr"] == ["2"]
+
+
+def test_odd_answers_refuse_with_a_reason_and_never_run(analyze, fake, monkeypatch):
+    monkeypatch.setattr(sdd_gate.time, "time", lambda: 1_000_000)
+    # A key id that isn't a string.
+    h = _b64(json.dumps({"alg": "RS256", "kid": ["x"]}).encode())
+    _hh, p, sig = token().split(".")
+    status, _head, body = _post(analyze, {"Authorization": f"Bearer {h}.{p}.{sig}"})
+    assert status == 401 and body["code"] == "sign_in"
+    # The Console answers something that isn't the expected shape.
+    real = sdd_gate._http_json
+    monkeypatch.setattr(sdd_gate, "_http_json", lambda url, **k: (200, ["not", "an", "object"]) if url.startswith(CONSOLE) else real(url, **k))
+    status, _head, body = _post(analyze, {"Authorization": f"Bearer {token()}"})
+    assert status == 503 and body["code"] == "unavailable"
+
+
+def test_keys_from_the_last_day_still_count_while_sign_in_is_down(fake):
+    sdd_gate.verify_token(token(), s(), now=1_000_000)
+    fake.keys = None  # Keycloak now answers nonsense
+    monkeypatch_calls = len(fake.calls)
+    assert sdd_gate.verify_token(token(now=1_000_000 + 3600), s(), now=1_000_000 + 3600)["sub"] == "person-1"
+    # Asked once, then not again within the minute.
+    sdd_gate.verify_token(token(now=1_000_000 + 3610), s(), now=1_000_000 + 3610)
+    assert len([c for c in fake.calls[monkeypatch_calls:] if c.endswith("/certs")]) == 1
+    with pytest.raises(sdd_gate.GateError) as err:
+        sdd_gate.verify_token(token(now=1_000_000 + 90_000), s(), now=1_000_000 + 90_000)
+    assert err.value.status == 503

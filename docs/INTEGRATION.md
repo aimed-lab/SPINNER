@@ -190,13 +190,14 @@ Then a call needs one of:
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | `401` | `sign_in` | No key and no sign-in, or the sign-in has ended. |
+| `401` | `second_factor` | SDD Console asks for a second factor for SPINNER, and this sign-in didn't use one. Sign in again with `acr_values` from `signIn.mfa_acr`. |
 | `403` | `join` | Signed in, level reaches SPINNER, but they haven't joined SPINNER in SDD Console. |
 | `403` | `level` | Their SDD level doesn't reach SPINNER yet. |
-| `403` | `suspended` / `paused` | Their access is suspended, or SPINNER is paused. |
+| `403` | `suspended` / `paused` | Their access is suspended, or SPINNER is paused in SDD Console. |
 | `503` | `unavailable` / `not_set_up` | SPINNER can't check with SDD right now. Try again. |
 
 A refusal's body is `{ "error": "<sentence>", "code": "...", "signIn": { "sign_in",
-"issuer", "client_id", "site", "signup_url", "join_url", "more_url" } }`.
+"issuer", "client_id", "site", "signup_url", "join_url", "more_url", "mfa_acr" } }`.
 Without `SPINNER_SIGN_IN=required` (and on the local `spinner-web` server) the
 API stays open, with anonymous calls rate limited per IP.
 

@@ -41,6 +41,9 @@ Admin > Apps > SPINNER > Setup page lists):
                              tab. Without it, signed-in people get 503.
   SPINNER_SITE               The site people sign in on
                              (default https://spinner.smartdrugdiscovery.org).
+  SDD_AUTH_MFA_ACR           The sign-in levels that count as a second factor,
+                             comma separated (default ``2``, as in the Console).
+                             Used when the Console says SPINNER needs one.
 """
 
 from __future__ import annotations
@@ -65,7 +68,8 @@ LEEWAY_S = 30  # clock skew allowed on exp / iat
 DECISION_TTL_S = 60  # how long a yes from the Console is kept, per person
 REFUSAL_TTL_S = 15  # a no is kept briefly, so joining in the Console shows up soon
 KEYS_TTL_S = 600  # how long the realm's public keys are kept
-KEYS_RETRY_S = 60  # an unknown key id refetches the keys at most this often
+KEYS_RETRY_S = 60  # the keys are fetched at most this often
+KEYS_STALE_OK_S = 86400  # while SDD sign-in is unreachable, keys this recent still count
 HTTP_TIMEOUT_S = 4.0
 
 # DER prefix of a SHA-256 DigestInfo (RFC 8017, section 9.2, note 1).
@@ -95,6 +99,7 @@ def settings() -> dict:
         "service_id": (env("SDD_SERVICE_CLIENT_ID") or f"{app}-service").strip(),
         "service_secret": (env("SDD_SERVICE_CLIENT_SECRET") or "").strip(),
         "site": (env("SPINNER_SITE") or DEFAULT_SITE).strip().rstrip("/"),
+        "mfa_acr": [v.strip() for v in (env("SDD_AUTH_MFA_ACR") or "2").split(",") if v.strip()],
     }
 
 
@@ -108,6 +113,7 @@ def public_config(s: dict) -> dict:
         "signup_url": f"{s['console']}/signup/{s['app']}",
         "join_url": f"{s['console']}/apps/{s['app']}/join",
         "more_url": f"{s['console']}/credits",
+        "mfa_acr": s["mfa_acr"],
     }
 
 
@@ -173,26 +179,37 @@ _keys: dict = {"issuer": None, "at": 0.0, "tried": 0.0, "by_kid": {}}
 
 def _realm_keys(issuer: str, now: float, *, refresh: bool = False) -> dict:
     with _keys_lock:
-        fresh = _keys["issuer"] == issuer and now - _keys["at"] < KEYS_TTL_S
-        if fresh and not refresh:
+        same = _keys["issuer"] == issuer
+        if same and not refresh and now - _keys["at"] < KEYS_TTL_S:
             return _keys["by_kid"]
-        if refresh and _keys["issuer"] == issuer and now - _keys["tried"] < KEYS_RETRY_S:
+        # Ask Keycloak at most once a minute, whether for a stale list or an unknown key id.
+        if same and _keys["by_kid"] and now - _keys["tried"] < KEYS_RETRY_S:
             return _keys["by_kid"]
         _keys["tried"] = now
         try:
             status, body = _http_json(f"{issuer}/protocol/openid-connect/certs")
-        except Exception as exc:
-            raise GateError(503, "unavailable", "SPINNER can't reach SDD sign-in right now. Try again in a minute.") from exc
-        if status != 200:
+        except Exception:
+            status, body = 0, None
+        if status != 200 or not isinstance(body, dict):
+            # SDD sign-in is down: keys it published within the last day still check signatures.
+            if same and _keys["by_kid"] and now - _keys["at"] < KEYS_STALE_OK_S:
+                return _keys["by_kid"]
             raise GateError(503, "unavailable", "SPINNER can't reach SDD sign-in right now. Try again in a minute.")
         by_kid = {}
-        for k in body.get("keys", []):
+        for k in (body.get("keys") if isinstance(body, dict) and isinstance(body.get("keys"), list) else []):
+            if not isinstance(k, dict):
+                continue
             if k.get("kty") != "RSA" or k.get("use", "sig") != "sig" or k.get("alg", "RS256") != "RS256":
                 continue
             try:
                 by_kid[k.get("kid", "")] = (int.from_bytes(_b64url(k["n"]), "big"), int.from_bytes(_b64url(k["e"]), "big"))
             except Exception:
                 continue
+        if not by_kid:
+            # An answer with no usable key is no answer: keep recent keys, as when it is down.
+            if same and _keys["by_kid"] and now - _keys["at"] < KEYS_STALE_OK_S:
+                return _keys["by_kid"]
+            raise GateError(503, "unavailable", "SPINNER can't reach SDD sign-in right now. Try again in a minute.")
         _keys.update(issuer=issuer, at=now, by_kid=by_kid)
         return by_kid
 
@@ -211,6 +228,8 @@ def verify_token(token: str, s: dict, now: float | None = None) -> dict:
     if not isinstance(header, dict) or not isinstance(claims, dict) or header.get("alg") != "RS256":
         raise bad
     kid = header.get("kid", "")
+    if not isinstance(kid, str):
+        raise bad
     keys = _realm_keys(s["issuer"], now)
     if kid not in keys:
         keys = _realm_keys(s["issuer"], now, refresh=True)
@@ -266,10 +285,14 @@ def _service_token(s: dict, now: float, *, renew: bool = False) -> str:
             )
         except Exception as exc:
             raise GateError(503, "unavailable", "SPINNER can't check your access right now. Try again in a minute.") from exc
-        token = body.get("access_token") if status == 200 else None
-        if not token:
+        token = body.get("access_token") if status == 200 and isinstance(body, dict) else None
+        if not isinstance(token, str) or not token:
             raise GateError(503, "unavailable", "SPINNER can't check your access right now. Try again in a minute.")
-        _service.update(token=token, exp=now + float(body.get("expires_in", 60)), **{"for": who})
+        try:
+            lifetime = float(body.get("expires_in", 60))
+        except (TypeError, ValueError):
+            lifetime = 60.0
+        _service.update(token=token, exp=now + lifetime, **{"for": who})
         return token
 
 
@@ -283,7 +306,7 @@ def _console_get(s: dict, path: str, params: dict, now: float) -> dict:
             raise GateError(503, "unavailable", "SPINNER can't check your access right now. Try again in a minute.") from exc
         if status == 401 and attempt == 0:
             continue  # the cached server token may have been revoked; get a new one once
-        if status != 200:
+        if status != 200 or not isinstance(body, dict):
             raise GateError(503, "unavailable", "SPINNER can't check your access right now. Try again in a minute.")
         return body
     raise GateError(503, "unavailable", "SPINNER can't check your access right now. Try again in a minute.")
@@ -299,19 +322,24 @@ def decide(sub: str, s: dict, now: float | None = None) -> dict:
             return _replay(hit[1])
     ladder = _console_get(s, "/api/v1/ladder", {"app": s["app"], "account": sub}, now)
     access = _console_get(s, "/api/v1/access", {"account": sub, "app": s["app"]}, now)
-    row = next((r for r in access.get("access", []) if isinstance(r, dict) and r.get("app") == s["app"]), None)
+    rows = access.get("access")
+    row = next((r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict) and r.get("app") == s["app"]), None)
     state = row.get("state") if row else None
     level = ladder.get("level")
     if state == "paused":
         outcome = {"allowed": False, "status": 403, "code": "paused", "message": "SPINNER is paused right now. Try again later.", "level": level}
     elif state == "suspended":
         outcome = {"allowed": False, "status": 403, "code": "suspended", "message": "Your access to SPINNER is suspended. Contact SDD's admins.", "level": level}
+    elif not ladder.get("this_app") and level in ("developer", "admin"):
+        # Their level reaches every app SPINNER could ask for, so the Console has paused SPINNER.
+        outcome = {"allowed": False, "status": 403, "code": "paused", "message": "SPINNER is paused right now. Try again later.", "level": level}
     elif not ladder.get("this_app"):
-        outcome = {"allowed": False, "status": 403, "code": "level", "message": "SPINNER is open to SDD developers (center members) for now.", "level": level}
+        outcome = {"allowed": False, "status": 403, "code": "level", "message": "SPINNER isn't open to your SDD account's level yet.", "level": level}
     elif state != "active":
         outcome = {"allowed": False, "status": 403, "code": "join", "message": "Join SPINNER in SDD Console first: it takes one click.", "level": level}
     else:
-        outcome = {"allowed": True, "status": 200, "code": "ok", "message": "", "level": level}
+        # The Console's "ask for a second factor" setting for SPINNER: the app enforces it (person()).
+        outcome = {"allowed": True, "status": 200, "code": "ok", "message": "", "level": level, "second_factor": bool(row.get("second_factor_required"))}
     with _decisions_lock:
         if len(_decisions) > 5000:
             _decisions.clear()
@@ -333,10 +361,22 @@ def person(headers, s: dict, now: float | None = None) -> dict:
     token = bearer(headers)
     if not token or not looks_like_jwt(token):
         raise GateError(401, "sign_in", "Sign in with your SDD account to use SPINNER.")
-    claims = verify_token(token, s, now)
-    outcome = decide(claims["sub"], s, now)
+    try:
+        claims = verify_token(token, s, now)
+        outcome = decide(claims["sub"], s, now)
+    except GateError:
+        raise
+    except Exception as exc:  # an answer of an unexpected shape: refuse, with a reason, never run
+        raise GateError(503, "unavailable", "SPINNER can't check your access right now. Try again in a minute.") from exc
+    require_second_factor(claims, outcome, s)
     name = claims.get("name") or claims.get("preferred_username") or ""
     return {"sub": claims["sub"], "name": str(name)[:120], "level": outcome.get("level")}
+
+
+def require_second_factor(claims: dict, outcome: dict, s: dict) -> None:
+    """When the Console asks for a second factor for SPINNER, the sign-in must have used one."""
+    if outcome.get("second_factor") and str(claims.get("acr", "")) not in s["mfa_acr"]:
+        raise GateError(401, "second_factor", "SPINNER asks for a second sign-in step. Sign in again with your second factor.")
 
 
 def refusal(err: GateError, s: dict) -> dict:
