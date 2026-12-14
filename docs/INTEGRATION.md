@@ -174,6 +174,36 @@ precomputing results before a deep-link.
 All responses include `Access-Control-Allow-Origin: *` and the server answers
 `OPTIONS` preflight, so browser clients can call it cross-origin.
 
+### Who may call the hosted API
+
+On the hosted site (spinner.smartdrugdiscovery.org) the API can require
+sign-in (`SPINNER_SIGN_IN=required`, see [DEPLOY.md](../DEPLOY.md#7-require-sign-in-with-sdd-accounts)).
+Then a call needs one of:
+
+- **A developer or partner key** in `X-API-Key: spnr_...` (or
+  `Authorization: Bearer spnr_...`). This is the way for automated pipelines
+  and partner apps such as SDD Targets. Keys are not rate limited.
+- **A signed-in person's SDD access token** in `Authorization: Bearer <token>`,
+  issued to SPINNER's own sign-in client (`spinner`). SPINNER's page sends it
+  for you. A token issued to another SDD app is refused.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| `401` | `sign_in` | No key and no sign-in, or the sign-in has ended. |
+| `403` | `join` | Signed in, level reaches SPINNER, but they haven't joined SPINNER in SDD Console. |
+| `403` | `level` | Their SDD level doesn't reach SPINNER yet. |
+| `403` | `suspended` / `paused` | Their access is suspended, or SPINNER is paused. |
+| `503` | `unavailable` / `not_set_up` | SPINNER can't check with SDD right now. Try again. |
+
+A refusal's body is `{ "error": "<sentence>", "code": "...", "signIn": { "sign_in",
+"issuer", "client_id", "site", "signup_url", "join_url", "more_url" } }`.
+Without `SPINNER_SIGN_IN=required` (and on the local `spinner-web` server) the
+API stays open, with anonymous calls rate limited per IP.
+
+Sign-in doesn't work inside another site's iframe (SDD sign-in won't load in a
+frame), so an embedded hosted SPINNER offers to open itself in its own tab.
+Embed a self-hosted `spinner-web`, or pass data with a deep link, instead.
+
 ```bash
 curl -s http://127.0.0.1:8765/api/analyze \
   -H 'Content-Type: application/json' \
@@ -307,9 +337,10 @@ compose for either a human (button) or an agent (URL).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/` , `/index.html`, `/app.js`, `/styles.css` | Serve the explorer UI. |
+| `GET` | `/` , `/index.html`, `/app.js`, `/sdd-auth.js`, `/styles.css` | Serve the explorer UI. |
 | `POST` | `/api/analyze` | Score an edge list; returns JSON. |
 | `OPTIONS` | `/api/analyze` | CORS preflight. |
+| `GET` | `/api/me` | Hosted site only: sign-in settings, and whether the signed-in person may use SPINNER. Same-site. |
 
 Default bind is `127.0.0.1:8765` (`spinner-web --host … --port …`). Replace the
 host/port in the examples with wherever you run it.

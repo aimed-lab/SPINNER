@@ -130,6 +130,15 @@ const els = {
 
 const narrowViewportQuery = window.matchMedia("(max-width: 760px)");
 
+// The signed-in person's SDD token, when the hosted site requires sign-in (sdd-auth.js).
+async function signInHeaders() {
+  try {
+    return window.sddAuth ? await window.sddAuth.headers() : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
 function apiUrl(path) {
   if (window.location.protocol === "file:") {
     return `http://127.0.0.1:8765${path}`;
@@ -1636,7 +1645,7 @@ async function analyze() {
   try {
     response = await fetch(apiUrl("/api/analyze"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await signInHeaders()) },
       body: JSON.stringify(payload),
     });
     result = await response.json();
@@ -1646,6 +1655,11 @@ async function analyze() {
     return;
   }
   if (!response.ok) {
+    if (window.sddAuth && window.sddAuth.refused(result)) {
+      els.summary.textContent = result.error || "Sign in to use SPINNER.";
+      els.summary.className = "warning";
+      return;
+    }
     els.summary.textContent = result.error || "Analysis failed";
     els.summary.className = "error";
     return;
@@ -2164,7 +2178,7 @@ async function localAnalysisFallback(text) {
     try {
       const r = await fetch(apiUrl("/api/analyze"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await signInHeaders()) },
         body: JSON.stringify({
           text: edges,
           iterations: Number(els.iterations && els.iterations.value) || 80,

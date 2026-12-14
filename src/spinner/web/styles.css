@@ -2517,3 +2517,62 @@ body[data-theme="dark"] .nodeTable th {
   .settingsPopover { top: 64px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 80px); }
   .settingsGrid .filterGroup { grid-template-columns: 1fr; }
 }
+
+/* ===================== Sign-in with SDD accounts (sdd-auth.js) ===================== */
+body.sddWalled { overflow: hidden; }
+#sddWall {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(6px);
+}
+.sddWallCard {
+  width: min(440px, 100%);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  box-shadow: 0 12px 40px rgba(15, 21, 28, 0.14);
+}
+.sddWallCard h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+.sddWallCard p { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.sddWallActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sddWallBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 14px var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+.sddWallBtn.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+.sddWallBtn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+#sddAccount {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 13px var(--font-sans);
+}
+#sddAccount span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sddAccount .sddWallBtn { min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; }

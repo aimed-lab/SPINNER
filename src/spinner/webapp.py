@@ -313,7 +313,7 @@ class WiperWebHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = PurePosixPath(self.path.split("?", 1)[0])
         name = "index.html" if str(path) in {"/", "/index.html"} else path.name
-        if name not in {"index.html", "app.js", "styles.css"}:
+        if name not in {"index.html", "app.js", "sdd-auth.js", "styles.css"}:
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
         content_type = {

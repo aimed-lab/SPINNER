@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.146 - 2026-12-14
+
+The hosted site can require sign-in with an SDD account.
+
+- With `SPINNER_SIGN_IN=required` on the Vercel project, SPINNER runs only for
+  people signed in with their SDD account whose SDD Console level and access
+  reach SPINNER, and for developer and partner keys. Everyone else sees a
+  sign-in screen with **Sign in** and **Join SDD**; signed-in people who can't
+  use SPINNER yet see why (join SPINNER in the Console, or it is for SDD
+  developers for now). Without the variable nothing changes.
+- `POST /api/analyze` checks every call itself: the person's SDD token
+  (signature, issuer, expiry, issued to SPINNER) and, through SPINNER's server
+  client, the Console's ladder and access answers (a yes kept a minute, a no 15
+  seconds). No sign-in: 401. Not open to them: 403. Console unreachable: 503.
+  Developer keys (`X-API-Key`) never touch the Console and keep working.
+  Signed-in people are rate limited per account; keys are not limited.
+- New `GET /api/me`: the sign-in settings for the page, and whether the
+  signed-in person may use SPINNER.
+- Deep links (`#data=`, `#edges=`, `?edges=`) and GeneTerrain hand-offs survive
+  the sign-in round trip. The page signs in only on
+  spinner.smartdrugdiscovery.org; spinner.aimed-lab.org sends people there.
+  Inside another site's frame it offers to open SPINNER in its own tab.
+- The local `spinner-web` server and a page opened from disk stay open.
+
 ## 1.145 - 2026-12-01
 
 Developer keys can also live in one variable per partner.

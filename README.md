@@ -187,7 +187,10 @@ window.addEventListener("message", (e) => {
 
 `POST /api/analyze` runs WIPER1, WIPER2, and WINNER and returns JSON — no UI.
 All responses send `Access-Control-Allow-Origin: *`, so browser clients can
-call it cross-origin.
+call it cross-origin. The hosted site can require sign-in with an SDD account:
+then automated callers use a developer or partner key (`X-API-Key`), and people
+sign in on SPINNER's page (see
+[`docs/INTEGRATION.md`](docs/INTEGRATION.md#who-may-call-the-hosted-api)).
 
 ```bash
 curl -s http://127.0.0.1:8765/api/analyze \

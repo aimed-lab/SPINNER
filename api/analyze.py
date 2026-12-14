@@ -1,9 +1,15 @@
 """Vercel serverless entry point for SPINNER's scoring API.
 
-Open and free to everyone. Automated / agentic traffic is rate limited to
-RATE_LIMIT requests per hour per client IP; exceeding it returns HTTP 429 with
-a Retry-After header. Requests that carry a valid developer API key (lab members
-and smartdrugdiscovery.org partners) bypass the limit entirely.
+Who may call it depends on SPINNER_SIGN_IN (see src/spinner/sdd_gate.py):
+
+* ``required``: a valid developer API key (lab members and smartdrugdiscovery.org
+  partners), or a person signed in with their SDD account whose SDD Console
+  level and access reach SPINNER. Anyone else gets 401 or 403 with where to
+  sign in, join SDD or ask for access. Signed-in people are rate limited per
+  account; key holders are not limited.
+* anything else (the default): open to everyone, as before. Anonymous traffic
+  is rate limited to RATE_LIMIT requests per hour per client IP (HTTP 429 with
+  a Retry-After header); a valid developer key bypasses the limit.
 
 Developer keys live in the SPINNER_API_KEYS environment variable, comma
 separated, and in any extra variable whose name starts with SPINNER_API_KEYS_
@@ -27,6 +33,7 @@ Configuration (Vercel environment variables, all optional):
   SPINNER_RATE_LIMIT        Requests/hour for anonymous callers (default 100).
   UPSTASH_REDIS_REST_URL    Upstash Redis REST URL — enables rate limiting.
   UPSTASH_REDIS_REST_TOKEN  Upstash Redis REST token.
+  SPINNER_SIGN_IN and the SDD_* sign-in variables: see src/spinner/sdd_gate.py.
 
 If the Upstash variables are not set, rate limiting is disabled (the service
 stays open), so the app works before the store is provisioned. Any store error
@@ -46,6 +53,7 @@ import urllib.request
 # The scoring code lives in the repo's src/ package; make it importable.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from spinner import sdd_gate  # noqa: E402
 from spinner.webapp import analyze_edges_text  # noqa: E402
 
 WINDOW_MS = 3600 * 1000
@@ -93,6 +101,9 @@ def _request_key(headers) -> str:
         auth = headers.get("Authorization", "").strip()
         if auth.lower().startswith("bearer "):
             key = auth[7:].strip()
+            # A signed-in person's SDD token rides in the same header; it is not a key.
+            if sdd_gate.looks_like_jwt(key):
+                key = ""
     return key
 
 
@@ -216,8 +227,20 @@ class handler(BaseHTTPRequestHandler):
                 {"X-API-Key-Status": f"expired:{expiry.isoformat()}"},
             )
             return
-        else:  # absent / unknown key -> anonymous, rate limited
-            allowed, remaining, reset_s = _check_rate(_client_ip(self.headers), limit)
+        else:  # absent / unknown key
+            gate = sdd_gate.settings()
+            bucket = _client_ip(self.headers)
+            if gate["required"]:
+                try:
+                    who = sdd_gate.person(self.headers, gate)
+                except sdd_gate.GateError as err:
+                    extra = {"Cache-Control": "no-store"}
+                    if err.status == 401:
+                        extra["WWW-Authenticate"] = 'Bearer realm="SPINNER"'
+                    self._send_json(err.status, sdd_gate.refusal(err, gate), extra)
+                    return
+                bucket = "sub:" + who["sub"]  # signed-in people are limited per account
+            allowed, remaining, reset_s = _check_rate(bucket, limit)
             headers = {
                 "X-RateLimit-Limit": limit,
                 "X-RateLimit-Remaining": remaining,

@@ -1,10 +1,12 @@
 # Deploying SPINNER to spinner.aimed-lab.org (Vercel)
 
-SPINNER is served on Vercel as a static frontend (`src/spinner/web`) plus one
-Python serverless function (`api/analyze.py`) that runs the WIPER/WINNER scoring.
-It is **open and free**. Automated / agentic traffic is **rate limited to 100
-requests/hour per IP** on `POST /api/analyze` (HTTP 429 when exceeded); requests
-carrying a valid **developer API key** bypass the limit.
+SPINNER is served on Vercel as a static frontend (`src/spinner/web`) plus two
+Python serverless functions: `api/analyze.py`, which runs the WIPER/WINNER
+scoring, and `api/me.py`, which tells the page how people sign in.
+Until sign-in is required (step 7) it is **open and free**: automated / agentic
+traffic is **rate limited to 100 requests/hour per IP** on `POST /api/analyze`
+(HTTP 429 when exceeded); requests carrying a valid **developer API key** bypass
+the limit.
 
 Do these steps **while logged into the Vercel account that owns `aimed-lab.org`**
 (so the subdomain attaches natively).
@@ -91,10 +93,45 @@ curl -s https://spinner.aimed-lab.org/api/analyze \
   -d '{"text":"A\tB\t0.9","iterations":40}' -D - -o /dev/null
 ```
 
+## 7. Require sign-in with SDD accounts
+With this on, only people signed in with their SDD account whose SDD Console
+level and access reach SPINNER can use it, plus developer and partner keys.
+
+1. **SDD Console** (a console admin, freshly signed in): Admin › Apps › SPINNER ›
+   Setup › **Set up sign-in in Keycloak**. That makes two Keycloak clients in
+   realm `sdd`: `spinner` (the page's sign-in: public, PKCE, return address
+   `https://spinner.smartdrugdiscovery.org/`) and `spinner-service` (SPINNER's
+   server asking the Console about levels and access). Then **Check now**. If the
+   console can't make clients, the same page has a Keycloak import file.
+2. **Keycloak** › realm `sdd` › Clients › `spinner-service` › Credentials: copy
+   the client secret (the Console page links there; it never shows secrets).
+3. **Vercel** › project `spinner` › Settings › Environment Variables
+   (Production), then redeploy:
+   ```
+   SDD_SERVICE_CLIENT_SECRET=<from step 2>   # sensitive
+   SPINNER_SIGN_IN=required
+   ```
+   The other names have working defaults; set them only to change them:
+   `SDD_AUTH_ISSUER` (https://auth.smartdrugdiscovery.org/realms/sdd),
+   `SDD_AUTH_CLIENT_ID` (`spinner`), `SDD_SERVICE_CLIENT_ID` (`spinner-service`),
+   `SDD_APP` (`spinner`), `SDD_CONSOLE_URL`
+   (https://console.smartdrugdiscovery.org), `SPINNER_SITE`
+   (https://spinner.smartdrugdiscovery.org).
+4. Check: open the site signed out (sign-in screen), sign in (SPINNER runs, or
+   says why not), and confirm a partner key still works (step 6).
+
+To switch it off again, remove `SPINNER_SIGN_IN` and redeploy. Who may use
+SPINNER is set in SDD Console: its level (SDD developers today) and access
+(people join from the Console, or an admin invites them).
+
 ## Notes
 - The limiter is a Redis sliding-window log; a rejected request is not counted,
   and any store error **fails open** (never blocks the free service).
-- Rate limiting lives in the Vercel function only. If you ever expose the
-  persistent server (`spinner-web`) publicly, it is **not** limited.
+- Rate limiting and required sign-in live in the Vercel functions only. If you
+  ever expose the persistent server (`spinner-web`) publicly, it is **not**
+  limited and asks no one to sign in.
+- With sign-in required, the gate **fails closed**: if SDD sign-in or the
+  Console can't be reached, signed-in people get 503 and can try again.
+  Developer keys don't depend on either.
 - Python serverless cold starts (scipy/pandas) take a few seconds on the first
   request after idle; the frontend's client-side fallback keeps the UI responsive.
