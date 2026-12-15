@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.146 - 2026-12-15
+
+Fixed: node names from a shared network can no longer run script in the page.
+
+- An edge's node names in the results table and in the selection details were
+  written into the page without escaping, so a network opened from a crafted
+  link (`#data=`, `#edges=`, `?edges=`) could run script in SPINNER's page.
+  They are escaped now, as node names already were elsewhere.
 ## 1.145 - 2026-12-01
 
 Developer keys can also live in one variable per partner.
