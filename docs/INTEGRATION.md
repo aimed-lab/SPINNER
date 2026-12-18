@@ -37,6 +37,33 @@ the same pair is listed twice with different weights. Self-loops and repeated
 identical pairs are accepted and reported in `summary.input` and
 `summary.warnings`.
 
+### Prepare the network: apply a confidence threshold first
+
+A weight of 0 means no probability of interaction, and in real data almost
+nothing is exactly 0. Filter your PPI data with a confidence threshold
+**before** sending it to SPINNER, for example keeping only edges with
+weight ≥ 0.5 (lab guidance from Prof. Chen). Choose the threshold for your
+study and report it with your results. SPINNER does not filter or threshold
+edges itself; if zero-weight edges are submitted, the request is rejected with
+their line numbers and this recommendation.
+
+```python
+import pandas as pd
+
+edges = pd.read_csv("ppi.tsv", sep="\t")            # node1, node2, weight
+edges = edges[edges["weight"] >= 0.5]               # confidence threshold
+edges.to_csv("ppi_thresholded.tsv", sep="\t", index=False)
+```
+
+```bash
+# Same filter with awk, keeping a header line if present
+awk -F'\t' 'NR==1 && $3 !~ /^[0-9.]/ {print; next} $3 >= 0.5' ppi.tsv > ppi_thresholded.tsv
+```
+
+Weights of exactly 1 are also rejected (probabilities must be below 1); if
+your source caps confidence at 1, use the source's own scale (e.g. STRING's
+combined score / 1000 gives at most 0.999).
+
 ```tsv
 node1	node2	weight
 A	B	0.92

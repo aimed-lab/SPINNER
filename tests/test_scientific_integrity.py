@@ -136,8 +136,8 @@ def test_failed_analysis_clears_previous_results():
         ("A\tB\t0.9\nB\tC\t1.7\n", "0 < w < 1"),  # was clipped to 1.0
         ("A\tB\t0.9\nB\tC\t-0.4\n", "0 < w < 1"),  # was clipped to 0.0
         # Interaction probabilities are strictly between 0 and 1 (Prof. Chen).
-        ("A\tB\t0.9\nB\tC\t0\n", "out of range on line 2: weight 0"),  # was silently unscored
-        ("A\tB\t0.9\nB\tC\t0.0\n", "0 < w < 1"),
+        ("A\tB\t0.9\nB\tC\t0\n", "no probability of interaction"),  # was silently unscored
+        ("A\tB\t0.9\nB\tC\t0.0\n", "line 2: weight 0.0"),
         ("A\tB\t0.9\nB\tC\t1\n", "out of range on line 2: weight 1"),
         ("A\tB\t1.0\nB\tC\t0.8\n", "out of range on line 1: weight 1.0"),
         ("A\tB\t0.9\nB\tC\t1_0\n", "not a number"),  # float() would read 10.0
@@ -155,6 +155,18 @@ def test_invalid_input_is_rejected_with_line_detail(text, fragment):
     with pytest.raises(InputValidationError) as err:
         read_interactions_text(text)
     assert fragment in str(err.value)
+
+
+def test_zero_weight_message_recommends_thresholding_before_analysis():
+    with pytest.raises(InputValidationError) as err:
+        read_interactions_text("A\tB\t0.9\nB\tC\t0\nC\tD\t-0.2\nD\tE\t1\n")
+    msg = str(err.value)
+    zero_part, range_part = msg.split(" | ")
+    assert "line 2: weight 0" in zero_part
+    assert "confidence threshold" in zero_part and "weight >= 0.5" in zero_part
+    # Negative and >= 1 weights are data errors, not low-confidence edges.
+    assert "line 3: weight -0.2" in range_part and "line 4: weight 1" in range_part
+    assert "threshold" not in range_part
 
 
 def test_header_is_still_detected():

@@ -129,6 +129,8 @@ python -m pip install -e .
 
 SPINNER expects a tab, comma, or whitespace-delimited edge list. The first two columns are node identifiers and the third column is the interaction probability, strictly between 0 and 1 (`0 < weight < 1`; 0 and 1 are not valid). Invalid lines are rejected with their line numbers rather than coerced; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md#edge-list-format).
 
+A weight of 0 means no probability of interaction. Apply a confidence threshold to your PPI data before analysis (for example, keep edges with weight ≥ 0.5) and report the threshold you used; SPINNER does not filter edges itself. See [Prepare the network](docs/INTEGRATION.md#prepare-the-network-apply-a-confidence-threshold-first).
+
 ```tsv
 node1 node2 weight
 A     B     0.92

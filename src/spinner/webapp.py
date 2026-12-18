@@ -89,6 +89,11 @@ def _is_header(first: list[str]) -> bool:
     return True
 
 
+# Example confidence cut-off quoted when zero-weight edges are submitted. A
+# weight of 0 means no probability of interaction; PPI data should be filtered
+# with a confidence threshold before analysis (lab guidance, Prof. Chen).
+SUGGESTED_MIN_WEIGHT = 0.5
+
 # How many offending lines to quote in a validation message.
 _MAX_QUOTED = 8
 # How many items to list per category in summary.input (counts are exact).
@@ -146,7 +151,9 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
     * a weight that is not strictly between 0 and 1. Weights are interaction
       probabilities, so ``0 < w < 1`` (lab convention, confirmed by Prof.
       Chen). Out-of-range values were previously clipped, and 0 silently
-      removed the edge from every engine;
+      removed the edge from every engine. For zero weights the message
+      recommends filtering the network with a confidence threshold before
+      analysis (see ``SUGGESTED_MIN_WEIGHT``); SPINNER itself never filters;
     * the same undirected pair listed with different weights (the last one
       silently won);
     * a malformed first edge (was silently dropped as if it were a header);
@@ -179,7 +186,7 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
             "provide at least one edge with source, target, and weight."
         )
 
-    errors: dict[str, list[str]] = {"fields": [], "weight": [], "range": [], "name": []}
+    errors: dict[str, list[str]] = {"fields": [], "weight": [], "zero": [], "range": [], "name": []}
     rows: list[tuple[str, str, float]] = []
     row_meta: list[tuple[int, str]] = []  # (line number, weight token as written)
     extra_columns = 0
@@ -197,6 +204,9 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         if weight is None or not math.isfinite(weight):
             errors["weight"].append(f"line {no}: weight {token!r}")
             continue
+        if weight == 0.0:
+            errors["zero"].append(f"line {no}: weight {token}")
+            continue
         if not 0.0 < weight < 1.0:
             errors["range"].append(f"line {no}: weight {token}")
             continue
@@ -213,6 +223,13 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         messages.append("Empty node name on " + _quote(errors["name"]))
     if errors["weight"]:
         messages.append("Weights must be finite numbers; not a number on " + _quote(errors["weight"]))
+    if errors["zero"]:
+        messages.append(
+            "A weight of 0 means no probability of interaction, so these edges cannot be "
+            "part of the network: " + _quote(errors["zero"]) + ". Filter the network before "
+            "analysis with a confidence threshold (for example, keep only edges with weight "
+            f">= {SUGGESTED_MIN_WEIGHT}) and resubmit"
+        )
     if errors["range"]:
         messages.append(
             "Weights are interaction probabilities and must lie strictly between 0 and 1 "

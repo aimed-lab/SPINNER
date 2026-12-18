@@ -13,6 +13,15 @@ Branch `claude/bold-hawking-r4rinn`, based on `1ea99b3` (SPINNER 1.145).
 > 0.99999999999999) are valid but can still trigger the WIPER2 engine issue
 > in §2 P0-5 / §4.2, so that explanation remains. The network generator keeps
 > generated weights within 0.001–0.999.
+>
+> Prof. Chen also confirmed that a zero weight means no probability of
+> connection and should not be replaced by a calculated value; PPI data should
+> be filtered with a confidence threshold (e.g. weight ≥ 0.5) **before**
+> analysis. The error for zero-weight edges now recommends exactly that, and
+> the README and integration guide show how to apply the threshold. SPINNER
+> does not threshold edges itself, so the choice stays with the analyst and is
+> reported with the study (the C-108 networks already use explicit thresholds
+> of 0.40, 0.70 and 0.90).
 
 ## 1. Scope and ground rules
 
@@ -133,7 +142,7 @@ the raw table and in `inputEdgeCount`, with no warning.
 | `B C abc` | weight 0 → edge silently unscored | rejected: "not a number on line 2" |
 | `B C` (no weight) | weight 0 → silently unscored | rejected: "fewer than three fields: line 2" |
 | `C D 1.7` / `D E -0.4` | clipped to 1.0 / 0.0 | rejected: "must lie strictly between 0 and 1 (0 < w < 1); out of range on line 3 … line 4" |
-| `C D 0` / `C D 1.0` | 0: silently unscored; 1.0: accepted (WIPER2 often failed) | rejected: "out of range on line …" (0 < w < 1) |
+| `C D 0` / `C D 1.0` | 0: silently unscored; 1.0: accepted (WIPER2 often failed) | 0: rejected with "A weight of 0 means no probability of interaction … filter the network before analysis with a confidence threshold (for example, keep only edges with weight >= 0.5)"; 1.0: rejected as out of range (0 < w < 1) |
 | `A B 0.9` … `A B 0.2` | last (0.2) silently kept | rejected: "A-B: 0.9 (line 1) vs 0.2 (line 5)" |
 | first line `A B 0.9x`, `A B NA`, `A B high` | silently dropped as a "header" | rejected with line 1 (see header rule below) |
 | node IDs `007`, `0123`, `7157` | rewritten to `7`/`7.0`, `123`, `7157.0`; distinct IDs could merge | kept verbatim |
@@ -247,7 +256,7 @@ approximate values are substituted."
 | `src/spinner/web/app.js` | `edgeValue` / `edgeRank` return null instead of raw values; `clearResults()` on failure; `ensureMetricAvailable()`; WIPER2 caution in reason, tooltip and details |
 | `src/spinner/webapp.py` | `parse_edge_list` / `InputValidationError` (BOM, header rule, verbatim IDs, quoted fields, original tokens in messages); precise, engine-specific failure messages; WIPER2 `coPathDegree` / `copathIsolated` / `comparable`; path-load detail uses the request's cap; `summary.input` (capped `{count, items}` listings) and `summary.provenance` (engine defaults read from the installed signatures, fail-safe) |
 | `api/analyze.py` | Forwards `maxPathsPerPair` |
-| `tests/test_scientific_integrity.py` | 59 regression tests |
+| `tests/test_scientific_integrity.py` | 60 regression tests |
 | `validation/` | Synthetic panel, exact before/after comparison, Python and browser reproduction scripts |
 | `README.md`, `docs/INTEGRATION.md`, `CHANGELOG.md` | Document the behaviour; remove the "fabricated fallback" feature and the advice to alter weights |
 
@@ -375,7 +384,7 @@ only produces the path-load column. Proposed next steps, for approval:
 
 ## 8. Tests
 
-- **SPINNER: 66 passed** (7 existing + 59 new).
+- **SPINNER: 67 passed** (7 existing + 60 new).
 - **WIPER: 20 passed, 3 skipped.** The skipped historical-file tests need the
   PI's local data.
 - **WINNER: 13 passed, 1 skipped.** The engine suites are unchanged.

@@ -35,6 +35,11 @@ bit-identical to 1.145, except where node identifiers were previously mangled
   rejected with line numbers; previously 0 silently removed the edge from all
   engines and 1.0 often made WIPER2 fail. The network generator keeps
   generated weights within 0.001–0.999.
+- **Thresholding recommended before analysis.** A weight of 0 means no
+  probability of interaction, so the error for zero-weight edges now
+  recommends filtering the PPI data with a confidence threshold first (e.g.
+  weight ≥ 0.5, lab guidance). The README and integration guide explain how;
+  SPINNER itself does not filter edges.
 - **Accurate engine-failure messages.** WIPER1/WIPER2 failure messages
   advised users to "break tied edge weights" (i.e. alter their data), and
   memory/overflow errors in any engine were described as tied-path enumeration
