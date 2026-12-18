@@ -31,7 +31,7 @@ from spinner.webapp import (
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "validation"))
-from synthetic_panel import barbell, barabasi_albert, square_all_ones  # noqa: E402
+from synthetic_panel import NEAR_ONE, barbell, barabasi_albert, square_near_one  # noqa: E402
 
 
 def _edge(payload, a, b):
@@ -133,8 +133,13 @@ def test_failed_analysis_clears_previous_results():
         ("A\tB\t0.9\nB\tC\n", "fewer than three fields"),  # missing weight -> 0
         ("A\tB\t0.9\nB\tC\tnan\n", "not a number"),
         ("A\tB\t0.9\nB\tC\tinf\n", "not a number"),
-        ("A\tB\t0.9\nB\tC\t1.7\n", "[0, 1]"),  # was clipped to 1.0
-        ("A\tB\t0.9\nB\tC\t-0.4\n", "[0, 1]"),  # was clipped to 0.0
+        ("A\tB\t0.9\nB\tC\t1.7\n", "0 < w < 1"),  # was clipped to 1.0
+        ("A\tB\t0.9\nB\tC\t-0.4\n", "0 < w < 1"),  # was clipped to 0.0
+        # Interaction probabilities are strictly between 0 and 1 (Prof. Chen).
+        ("A\tB\t0.9\nB\tC\t0\n", "out of range on line 2: weight 0"),  # was silently unscored
+        ("A\tB\t0.9\nB\tC\t0.0\n", "0 < w < 1"),
+        ("A\tB\t0.9\nB\tC\t1\n", "out of range on line 2: weight 1"),
+        ("A\tB\t1.0\nB\tC\t0.8\n", "out of range on line 1: weight 1.0"),
         ("A\tB\t0.9\nB\tC\t1_0\n", "not a number"),  # float() would read 10.0
         ("A B 0.9x\nB C 0.8\n", "not a number"),  # was dropped as a "header"
         ("A\tB\tNA\nA\tC\t0.5\n", "not a number on line 1"),  # missing-value marker
@@ -207,9 +212,9 @@ VALID_CORPUS = [
     '"A","B",0.9\n"B C",D,0.4\n',
     "\ufeffA\tB\t0.5\nB\tC\t0.4\n",
     "A\tB\t0.9\textra\tcols\nB\tC\t0.8\tmore\tcols\n",
-    "A\tB\t0.9\nB\tA\t0.9\nC\tC\t0.4\nC\tD\t0\nD\tE\t1\n",
+    "A\tB\t0.9\nB\tA\t0.9\nC\tC\t0.4\nC\tD\t0.001\nD\tE\t0.999\n",
     "αβ\tγ\t0.7\nγ\tδ-1\t0.6\n",
-    "gene1,gene2,combined_score\nP1,P2,0.123456789012345\nP2,P3,+0.5\nP3,P4,1.\n",
+    "gene1,gene2,combined_score\nP1,P2,0.123456789012345\nP2,P3,+0.5\nP3,P4,.25\n",
 ]
 
 
@@ -236,28 +241,13 @@ def test_quoted_csv_fields_are_unquoted():
 
 def test_structural_exclusions_are_reported_not_silent():
     payload = analyze_edges_text(
-        "A\tB\t0.9\nB\tC\t0.8\nC\tC\t0.5\nB\tA\t0.9\nC\tD\t0\n", iterations=5
+        "A\tB\t0.9\nB\tC\t0.8\nC\tC\t0.5\nB\tA\t0.9\nC\tD\t0.3\n", iterations=5
     )
     report = payload["summary"]["input"]
     assert report["selfLoopsExcluded"] == {"count": 1, "items": ["C (line 3)"]}
     assert report["repeatedIdenticalPairs"] == {"count": 1, "items": ["A-B (lines 1, 4)"]}
-    assert report["zeroWeightEdges"] == {"count": 1, "items": ["C-D"]}
     text = " ".join(payload["summary"]["warnings"])
-    assert "self-loop" in text and "more than once" in text and "weight 0" in text
-    zero = _edge(payload, "C", "D")
-    assert zero["rawWeight"] == 0.0 and zero["wiper1"] is None and zero["wiper2"] is None
-
-
-def test_zero_weight_warning_is_accurate_with_novel_edges():
-    payload = analyze_edges_text(
-        "A\tB\t0.9\nB\tC\t0.8\nA\tC\t0\nC\tD\t0.7\n", iterations=5, include_novel=True
-    )
-    ac = _edge(payload, "A", "C")
-    msg = next(w for w in payload["summary"]["warnings"] if "weight 0" in w)
-    assert ac["wiper2"] is None
-    assert ac["wiper1"] is not None and ac["wiper1"]["extended"] is True  # inferred by WIPER1
-    assert "inferred edge, marked extended" in msg
-    assert "without WIPER1" not in msg
+    assert "self-loop" in text and "more than once" in text
 
 
 # ---------------------------------------------------------------------------
@@ -353,9 +343,8 @@ def test_bypassed_isolated_edges_are_not_flagged_as_incomparable():
 @pytest.mark.parametrize(
     "text, count",
     [
-        (square_all_ones(), 4),
-        ("A\tB\t0.9\nB\tC\t1.0\nC\tD\t0.8\n", 1),  # no cycle in the graph needed
-        ("A\tB\t0.9\nB\tC\t0.99999999999999\nC\tD\t0.8\n", 1),  # within tolerance of 1
+        (square_near_one(), 4),
+        (f"A\tB\t0.9\nB\tC\t{NEAR_ONE!r}\nC\tD\t0.8\n", 1),  # no cycle in the graph needed
     ],
 )
 def test_near_unit_weight_failure_is_explained_and_not_substituted(text, count):
@@ -366,7 +355,7 @@ def test_near_unit_weight_failure_is_explained_and_not_substituted(text, count):
     assert s["input"]["nearUnitWeightEdges"]["count"] == count
     msg = next(w for w in s["warnings"] if w.startswith("WIPER2"))
     assert "recursion limit" in msg and "cyclic predecessors" in msg
-    assert f"has {count} edge(s) with weight 1.0" in msg
+    assert f"has {count} edge(s) with a weight so close to 1" in msg
     assert "No approximate values are substituted" in msg
     assert "break tied" not in " ".join(s["warnings"])  # never advise perturbing the data
     assert s["wiper1Available"] and s["winnerAvailable"]
@@ -382,7 +371,7 @@ def test_near_unit_detection_matches_where_wiper2_actually_fails(cost, flagged, 
 
 
 def test_path_cap_on_near_unit_network_says_raising_the_cap_will_not_help():
-    payload = analyze_edges_text(square_all_ones(), iterations=10, max_paths_per_pair=3)
+    payload = analyze_edges_text(square_near_one(), iterations=10, max_paths_per_pair=3)
     msg = next(w for w in payload["summary"]["warnings"] if w.startswith("WIPER2"))
     assert "max_paths_per_pair=3" in msg and "will not help" in msg
 

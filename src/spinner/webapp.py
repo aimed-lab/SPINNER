@@ -143,7 +143,10 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
 
     * a missing, non-numeric, NaN or infinite weight (was coerced to 0, which
       silently removed the edge from every engine);
-    * a weight outside ``[0, 1]`` (was clipped);
+    * a weight that is not strictly between 0 and 1. Weights are interaction
+      probabilities, so ``0 < w < 1`` (lab convention, confirmed by Prof.
+      Chen). Out-of-range values were previously clipped, and 0 silently
+      removed the edge from every engine;
     * the same undirected pair listed with different weights (the last one
       silently won);
     * a malformed first edge (was silently dropped as if it were a header);
@@ -151,9 +154,7 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
 
     Structural facts the engines handle by construction are kept, and listed
     in ``report`` / returned as warnings, never dropped silently: self-loops
-    (no WIPER/WINNER formulation uses them), repeated identical pairs, and
-    zero-weight edges (zero interaction probability: absent from the weighted
-    adjacency every engine builds).
+    (no WIPER/WINNER formulation uses them) and repeated identical pairs.
     """
     if text.startswith("\ufeff"):  # UTF-8 byte-order mark (pandas dropped it too)
         text = text[1:]
@@ -196,7 +197,7 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         if weight is None or not math.isfinite(weight):
             errors["weight"].append(f"line {no}: weight {token!r}")
             continue
-        if weight < 0.0 or weight > 1.0:
+        if not 0.0 < weight < 1.0:
             errors["range"].append(f"line {no}: weight {token}")
             continue
         rows.append((a, b, weight))
@@ -214,7 +215,8 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         messages.append("Weights must be finite numbers; not a number on " + _quote(errors["weight"]))
     if errors["range"]:
         messages.append(
-            "Weights must lie in [0, 1] (they are interaction probabilities); out of range on "
+            "Weights are interaction probabilities and must lie strictly between 0 and 1 "
+            "(0 < w < 1); out of range on "
             + _quote(errors["range"])
         )
 
@@ -246,7 +248,6 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         raise InputValidationError(" | ".join(messages))
 
     tie_tolerance = _wiper2_tie_tolerance()
-    zero_weight = sorted(f"{a}-{b}" for (a, b), (w, _, _) in seen.items() if w == 0.0)
     near_unit = sorted(
         f"{a}-{b}" for (a, b), (w, _, _) in seen.items() if _near_zero_cost(w, tie_tolerance)
     )
@@ -260,7 +261,6 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         "linesWithExtraColumns": extra_columns,
         "selfLoopsExcluded": _listing(self_loops),
         "repeatedIdenticalPairs": _listing(repeats),
-        "zeroWeightEdges": _listing(zero_weight),
         "nearUnitWeightEdges": _listing(near_unit),
     }
     return edge_df, report
@@ -291,15 +291,6 @@ def _input_warnings(report: dict[str, Any]) -> list[str]:
         out.append(
             f"{repeats['count']} interaction(s) listed more than once with the same weight were "
             "counted once: " + _quote(repeats["items"])
-        )
-    zero = report["zeroWeightEdges"]
-    if zero["count"]:
-        out.append(
-            f"{zero['count']} edge(s) have weight 0 (zero interaction probability). They are "
-            "absent from the weighted adjacency every engine builds, so they have no WIPER2 "
-            "score and are not WIPER1 input edges (with novel-edge expansion on, WIPER1 may "
-            "still propose such a pair as an inferred edge, marked extended): "
-            + _quote(zero["items"])
         )
     return out
 
@@ -426,8 +417,8 @@ _NOT_SUBSTITUTED = "No approximate values are substituted."
 
 def _near_unit_explanation(count: int) -> str:
     return (
-        f"The network has {count} edge(s) with weight 1.0 (or so close to 1.0 that a "
-        "there-and-back step over them costs less than WIPER2's tie tolerance). Such a step "
+        f"The network has {count} edge(s) with a weight so close to 1 that a "
+        "there-and-back step over them costs less than WIPER2's tie tolerance. Such a step "
         "counts as a tied shortest path, so WIPER2's path search can record cyclic "
         "predecessors; whether it does depends on the network and node order. This is a "
         "known WIPER2 engine limitation pending maintainer review "

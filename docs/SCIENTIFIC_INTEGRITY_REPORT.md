@@ -3,6 +3,17 @@
 Branch `claude/bold-hawking-r4rinn`, based on `1ea99b3` (SPINNER 1.145).
 **Status: for review. Not merged, not deployed.**
 
+> **Update after Prof. Chen's review.** Prof. Chen agreed with the findings
+> and set the weight rule: edge weights are probabilities of interaction and
+> must be **strictly between 0 and 1** (`0 < w < 1`). SPINNER now rejects
+> weights of exactly 0 or 1 (as well as negative or > 1 values) with line
+> numbers, instead of accepting them. This removes the zero-weight handling
+> described in the first version of this report, and it means exact 1.0
+> weights no longer reach WIPER2. Weights within about 1e-12 of 1 (e.g.
+> 0.99999999999999) are valid but can still trigger the WIPER2 engine issue
+> in §2 P0-5 / §4.2, so that explanation remains. The network generator keeps
+> generated weights within 0.001–0.999.
+
 ## 1. Scope and ground rules
 
 - **The requested codebase audit was not available in this session.** It was
@@ -40,7 +51,7 @@ These are the same engine commits as the C-108 validation
 | P0-2 | Critical | UI shows raw weight / raw rank labelled as the WIPER1/WIPER2 value when an engine score is missing, and the trip planner gives such edges (and zero-weight edges) a default probability of 1e-6 | `web/app.js` `edgeValue`, `edgeRank`, `routeProbability` | **Fixed** (found by the independent review) |
 | P0-3 | Critical | Bad input silently coerced or pruned; node IDs rewritten | `webapp.read_interactions_text` → `wiper.io.normalize_interactions` | **Fixed** in SPINNER (validation) |
 | P0-4 | High | WIPER2 ranks co-path-degree-0 edges on a different scale (barbell anomaly) | `wiper.pathflow.winner_initial_score` + restart | **Flagged** in SPINNER; engine decision needed (§4.1) |
-| P0-5 | High | WIPER2 often fails on networks containing a weight-1.0 (or near-1.0) edge; whether it fails depends on structure and node order | `wiper.pathflow._dijkstra_all_predecessors` | **Explained** in SPINNER; engine decision needed (§4.2) |
+| P0-5 | High | WIPER2 often fails on networks containing a weight-1.0 (or within ~1e-12 of 1) edge; whether it fails depends on structure and node order. Exact 1.0 is now rejected as input (0 < w < 1), so only weights within ~1e-12 of 1 remain affected | `wiper.pathflow._dijkstra_all_predecessors` | **Explained** in SPINNER; engine decision needed (§4.2) |
 | P1-1 | Medium | Failure messages advise users to "break tied edge weights" (alter data) and attribute memory/overflow errors in any engine to tied-path enumeration | `webapp._describe_overflow` | **Fixed** |
 | P1-2 | Medium | WIPER p-values: the fitted-normal branch flags *low*-scoring edges significant; the empirical branch does not | `wiper.stats.ranking_pvalues` | Engine decision needed (§4.3) |
 | P1-3 | Medium | Path-load detail ignores the request's `maxPathsPerPair`; the Vercel function does not forward it | `webapp._pathflow_debug`, `api/analyze.py` | **Fixed** |
@@ -112,6 +123,7 @@ route or scores after a failed analysis.
 
 The old reader parsed with pandas and called `wiper.io.normalize_interactions`.
 That function turns non-numeric weights into 0 and clips weights to [0, 1].
+(The valid range is now strictly `0 < w < 1`; see the update at the top.)
 Edges of weight 0 are absent from every engine's adjacency (`adj > 0`), so
 they **vanished from WIPER1, WIPER2 and WINNER** while still being counted in
 the raw table and in `inputEdgeCount`, with no warning.
@@ -120,11 +132,11 @@ the raw table and in `inputEdgeCount`, with no warning.
 |---|---|---|
 | `B C abc` | weight 0 → edge silently unscored | rejected: "not a number on line 2" |
 | `B C` (no weight) | weight 0 → silently unscored | rejected: "fewer than three fields: line 2" |
-| `C D 1.7` / `D E -0.4` | clipped to 1.0 / 0.0 | rejected: "out of range on line 3 … line 4" |
+| `C D 1.7` / `D E -0.4` | clipped to 1.0 / 0.0 | rejected: "must lie strictly between 0 and 1 (0 < w < 1); out of range on line 3 … line 4" |
+| `C D 0` / `C D 1.0` | 0: silently unscored; 1.0: accepted (WIPER2 often failed) | rejected: "out of range on line …" (0 < w < 1) |
 | `A B 0.9` … `A B 0.2` | last (0.2) silently kept | rejected: "A-B: 0.9 (line 1) vs 0.2 (line 5)" |
 | first line `A B 0.9x`, `A B NA`, `A B high` | silently dropped as a "header" | rejected with line 1 (see header rule below) |
 | node IDs `007`, `0123`, `7157` | rewritten to `7`/`7.0`, `123`, `7157.0`; distinct IDs could merge | kept verbatim |
-| `C D 0` (valid) | silently unscored | kept; listed in `summary.input.zeroWeightEdges` with a warning |
 | self-loop `C C 0.5` | silently dropped | excluded (no formulation uses them) and listed with a warning |
 | `A B 0.9` and `B A 0.9` | silently merged | merged and listed with a warning |
 
@@ -180,6 +192,12 @@ SPINNER fix, annotation only: every WIPER2 edge carries `coPathDegree` and
 
 ### P0-5: weight-1.0 edges break WIPER2
 
+Since Prof. Chen's rule (`0 < w < 1`), exact 1.0 is rejected at input, so the
+cases below with weight 1.0 now return a 400 with line numbers. The engine
+issue remains for valid weights within about 1e-12 of 1 (the last two rows of
+the table), and still needs a decision (§4.2). The table records what was
+observed before the rule was applied.
+
 `_cost_matrix` maps weight 1.0 to cost `-log(nextafter(1,0)) ≈ 1.1e-16`. That
 is below `tie_tolerance = 1e-12`, so Dijkstra accepts a "tie" back across the
 edge and records **cyclic predecessors** (u→v and v→u). `_enumerate_paths`
@@ -229,7 +247,7 @@ approximate values are substituted."
 | `src/spinner/web/app.js` | `edgeValue` / `edgeRank` return null instead of raw values; `clearResults()` on failure; `ensureMetricAvailable()`; WIPER2 caution in reason, tooltip and details |
 | `src/spinner/webapp.py` | `parse_edge_list` / `InputValidationError` (BOM, header rule, verbatim IDs, quoted fields, original tokens in messages); precise, engine-specific failure messages; WIPER2 `coPathDegree` / `copathIsolated` / `comparable`; path-load detail uses the request's cap; `summary.input` (capped `{count, items}` listings) and `summary.provenance` (engine defaults read from the installed signatures, fail-safe) |
 | `api/analyze.py` | Forwards `maxPathsPerPair` |
-| `tests/test_scientific_integrity.py` | 57 regression tests |
+| `tests/test_scientific_integrity.py` | 59 regression tests |
 | `validation/` | Synthetic panel, exact before/after comparison, Python and browser reproduction scripts |
 | `README.md`, `docs/INTEGRATION.md`, `CHANGELOG.md` | Document the behaviour; remove the "fabricated fallback" feature and the advice to alter weights |
 
@@ -290,7 +308,10 @@ significance marks unchanged.
 `validation/compare_runs.py` compares them with exact `==`, no tolerance. The
 panel has 13 deterministic synthetic networks: barbell, path, star, two
 squares with a bridge, ring of cliques, BA 30/60/120, ER 40/80, tied 4×4 grid,
-an all-1.0 square, and a triangle with one 1.0 edge.
+a square and a triangle whose weights are 0.99999999999999 (valid under
+`0 < w < 1`, but within WIPER2's tie tolerance of 1; these replaced the
+earlier all-1.0 networks once 1.0 became invalid input). The table below is
+from the re-run after that change.
 
 | Network | Values compared | Exact differences | Time before (s) | Time after (s) | Warnings before → after |
 |---|---:|---:|---:|---:|---|
@@ -303,9 +324,9 @@ an all-1.0 square, and a triangle with one 1.0 edge.
 | grid_tied_4x4 | 624 | 0 | 0.04 | 0.04 | 0 → 0 |
 | path4 | 90 | 0 | 0.03 | 0.03 | 0 → 0 |
 | ring_of_cliques | 712 | 0 | 0.04 | 0.04 | 0 → 1 |
-| square_all_ones | 72 | 0 | 0.10 | 0.10 | 1 → 1 (reworded) |
+| square_near_one | 72 | 0 | 0.10 | 0.10 | 1 → 1 (reworded) |
 | star6 | 174 | 0 | 0.03 | 0.03 | 0 → 0 |
-| triangle_with_one | 112 | 0 | 0.64 | 0.64 | 0 → 0 |
+| triangle_near_one | 112 | 0 | 0.62 | 0.62 | 0 → 0 |
 | two_squares_bridge | 246 | 0 | 0.03 | 0.03 | 0 → 0 |
 
 **17,766 values compared, 0 differences.** The comparison covers every raw
@@ -354,7 +375,7 @@ only produces the path-load column. Proposed next steps, for approval:
 
 ## 8. Tests
 
-- **SPINNER: 64 passed** (7 existing + 57 new).
+- **SPINNER: 66 passed** (7 existing + 59 new).
 - **WIPER: 20 passed, 3 skipped.** The skipped historical-file tests need the
   PI's local data.
 - **WINNER: 13 passed, 1 skipped.** The engine suites are unchanged.
@@ -372,10 +393,11 @@ The new tests pin:
   engine labels and no default probability in the trip planner (the real
   `app.js` functions are executed in Node); results, legends and route
   cleared on failure.
-- **Input:** 15 rejection cases with line detail; header detection and
+- **Input:** 19 rejection cases with line detail (including weights of
+  exactly 0 and 1); header detection and
   header notices; header-only input; BOM;
   verbatim IDs; CSV quoting; legacy-reader parity on 11 inputs; structural
-  exclusions reported; an accurate zero-weight warning with novel edges.
+  exclusions reported.
 - **Engine fidelity:** exact equality with direct WIPER1, WIPER2 and WINNER
   calls.
 - **WIPER2 annotations:** the barbell `comparable` flags with unchanged scores

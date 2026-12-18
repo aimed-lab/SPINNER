@@ -28,14 +28,19 @@ bit-identical to 1.145, except where node identifiers were previously mangled
   (detected headers are now always reported in `summary.notices`);
   numeric-looking node IDs were
   rewritten (`007`→`7`, `7157`→`7157.0`). These are now rejected with line
-  numbers, or kept verbatim. Self-loops, repeated identical pairs and
-  zero-weight edges are reported in `summary.input` / `summary.warnings`.
+  numbers, or kept verbatim. Self-loops and repeated identical pairs are
+  reported in `summary.input` / `summary.warnings`.
+- **Weights must be strictly between 0 and 1** (`0 < w < 1`), as interaction
+  probabilities (confirmed by Prof. Chen). Weights of exactly 0 or 1 are now
+  rejected with line numbers; previously 0 silently removed the edge from all
+  engines and 1.0 often made WIPER2 fail. The network generator keeps
+  generated weights within 0.001–0.999.
 - **Accurate engine-failure messages.** WIPER1/WIPER2 failure messages
   advised users to "break tied edge weights" (i.e. alter their data), and
   memory/overflow errors in any engine were described as tied-path enumeration
   problems. Each failure now states its real cause and that no values are
-  substituted. WIPER2 failures on networks with weight-1.0 (or near-1.0)
-  edges, a known engine limitation, are explained, including when they surface
+  substituted. WIPER2 failures on networks with weights within about 1e-12
+  of 1, a known engine limitation, are explained, including when they surface
   as the path-cap error.
 - **WIPER2 `comparable` flag** for edges with co-path degree 0 and positive
   path load (the barbell ranking anomaly); scores unchanged.

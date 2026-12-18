@@ -20,7 +20,9 @@ deep-link or API call is stateless.
 ## Edge-list format
 
 A tab-, comma-, or whitespace-delimited list. Columns: `node1`, `node2`,
-`weight`, where weight is a probability-like score in `[0, 1]`. A header row is
+`weight`, where weight is the interaction probability, **strictly between 0
+and 1** (`0 < weight < 1`; exactly 0 or 1 is not a valid probability of
+interaction and is rejected). A header row is
 optional: the first line is a header only if its weight field is not a number,
 not a missing-value marker (`NA`, `null`, …) and does not start like a number
 (`0.9x`, `0,9`); a detected header is always reported in `summary.notices`.
@@ -30,13 +32,10 @@ are ignored.
 
 Input is validated, never coerced. The request is rejected with `400` and the
 offending line numbers if any line has fewer than three fields, a weight that
-is not a finite number, a weight outside `[0, 1]`, or if the same pair is
-listed twice with different weights. Self-loops, repeated identical pairs and
-zero-weight edges are accepted and reported in `summary.input` and
-`summary.warnings`. Zero-weight edges are absent from the weighted adjacency
-every engine builds, so they have no WIPER2 score and are not WIPER1 input
-edges; with `includeNovel`, WIPER1 may still propose such a pair as an
-inferred edge (`extended: true`).
+is not a finite number, a weight that is not strictly between 0 and 1, or if
+the same pair is listed twice with different weights. Self-loops and repeated
+identical pairs are accepted and reported in `summary.input` and
+`summary.warnings`.
 
 ```tsv
 node1	node2	weight
@@ -261,9 +260,9 @@ Notes:
   comparable. Scores are always reported exactly as the engine returns them.
 - `summary.input` describes what was read: `header`, and `{count, items}`
   listings (at most 50 items each) of `selfLoopsExcluded`,
-  `repeatedIdenticalPairs`, `zeroWeightEdges` and `nearUnitWeightEdges`
-  (weight 1.0, or close enough that a there-and-back step costs less than
-  WIPER2's tie tolerance).
+  `repeatedIdenticalPairs` and `nearUnitWeightEdges` (weights below 1 but so
+  close to it that a there-and-back step costs less than WIPER2's tie
+  tolerance, e.g. 0.99999999999999).
 - `summary.notices` (array of strings) reports how the input was read, e.g.
   that line 1 was taken as a column header. Notices are informational;
   `summary.warnings` are caveats about the results.
@@ -274,9 +273,10 @@ Notes:
 
 Dense or heavily tied-weight graphs can overwhelm WIPER's shortest-path
 enumeration (more than `maxPathsPerPair` tied paths for a pair, memory, or the
-recursion limit). WIPER2 also often fails on networks that contain an edge of
-weight 1.0 (a known engine limitation; whether it fails depends on the
-network and node order). Rather than failing the whole
+recursion limit). WIPER2 also often fails on networks that contain an edge
+whose weight is within about 1e-12 of 1 (a known engine limitation; whether
+it fails depends on the network and node order). Exactly 1.0 is rejected as
+input. Rather than failing the whole
 request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and guards
 each. When an engine is not computed, **no approximate values are substituted**:
 

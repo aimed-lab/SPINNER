@@ -11,7 +11,12 @@ import numpy as np
 
 
 def _fmt(edges: list[tuple[str, str, float]]) -> str:
-    return "\n".join(f"{a}\t{b}\t{w:.3f}" for a, b, w in edges)
+    return "\n".join(f"{a}\t{b}\t{w!r}" if w > 0.999 else f"{a}\t{b}\t{w:.3f}" for a, b, w in edges)
+
+
+# Valid weights are interaction probabilities, strictly 0 < w < 1. This one is
+# valid but so close to 1 that WIPER2's tie tolerance treats it like weight 1.0.
+NEAR_ONE = 0.99999999999999
 
 
 def _const(pairs, w):
@@ -96,13 +101,13 @@ def grid_tied(rows: int = 4, cols: int = 4, w: float = 0.8) -> str:
     return _fmt(edges)
 
 
-def square_all_ones() -> str:
-    """Unweighted graph encoded with weight 1.0 (common for curated PPIs)."""
-    return _fmt(_const([("A", "B"), ("B", "C"), ("C", "D"), ("D", "A")], 1.0))
+def square_near_one() -> str:
+    """Square whose weights are valid but within WIPER2's tie tolerance of 1."""
+    return _fmt(_const([("A", "B"), ("B", "C"), ("C", "D"), ("D", "A")], NEAR_ONE))
 
 
-def triangle_with_one() -> str:
-    return _fmt([("A", "B", 1.0), ("B", "C", 0.9), ("A", "C", 0.9), ("C", "D", 0.8)])
+def triangle_near_one() -> str:
+    return _fmt([("A", "B", NEAR_ONE), ("B", "C", 0.9), ("A", "C", 0.9), ("C", "D", 0.8)])
 
 
 def panel() -> dict[str, str]:
@@ -119,6 +124,6 @@ def panel() -> dict[str, str]:
         "er_40_s5": erdos_renyi(40, 0.1, 5),
         "er_80_s9": erdos_renyi(80, 0.05, 9),
         "grid_tied_4x4": grid_tied(4, 4),
-        "square_all_ones": square_all_ones(),
-        "triangle_with_one": triangle_with_one(),
+        "square_near_one": square_near_one(),
+        "triangle_near_one": triangle_near_one(),
     }

@@ -1741,17 +1741,21 @@ async function analyze() {
   }
 }
 
+// Generated weights are interaction probabilities: strictly between 0 and 1.
+const GEN_MIN_WEIGHT = 0.001;
+const GEN_MAX_WEIGHT = 0.999;
+
 function generatorSettings() {
   const nodeCount = Math.max(3, Math.min(80, Math.round(Number(els.generatorNodeCount.value) || 12)));
   const maxEdges = (nodeCount * (nodeCount - 1)) / 2;
   const edgeCount = Math.max(nodeCount - 1, Math.min(maxEdges, Math.round(Number(els.generatorEdgeCount.value) || 18)));
-  let minWeight = Math.max(0, Math.min(1, Number(els.generatorMinWeight.value) || 0));
-  let maxWeight = Math.max(0, Math.min(1, Number(els.generatorMaxWeight.value) || 1));
+  let minWeight = Math.max(GEN_MIN_WEIGHT, Math.min(GEN_MAX_WEIGHT, Number(els.generatorMinWeight.value) || GEN_MIN_WEIGHT));
+  let maxWeight = Math.max(GEN_MIN_WEIGHT, Math.min(GEN_MAX_WEIGHT, Number(els.generatorMaxWeight.value) || GEN_MAX_WEIGHT));
   if (minWeight > maxWeight) [minWeight, maxWeight] = [maxWeight, minWeight];
   els.generatorNodeCount.value = nodeCount;
   els.generatorEdgeCount.value = edgeCount;
-  els.generatorMinWeight.value = minWeight.toFixed(2);
-  els.generatorMaxWeight.value = maxWeight.toFixed(2);
+  els.generatorMinWeight.value = minWeight.toFixed(3);
+  els.generatorMaxWeight.value = maxWeight.toFixed(3);
   return { nodeCount, edgeCount, minWeight, maxWeight };
 }
 
@@ -1771,7 +1775,9 @@ function makeGeneratedEdges(settings) {
     keys.add(key);
     degrees.set(a, (degrees.get(a) || 0) + 1);
     degrees.set(b, (degrees.get(b) || 0) + 1);
-    edges.push([a, b, Math.max(0, Math.min(1, weight))]);
+    // Interaction probabilities must lie strictly in (0, 1); keep generated
+    // weights inside the range that still prints as 0.001 .. 0.999.
+    edges.push([a, b, Math.max(GEN_MIN_WEIGHT, Math.min(GEN_MAX_WEIGHT, weight))]);
     return true;
   };
   const randomPair = () => {

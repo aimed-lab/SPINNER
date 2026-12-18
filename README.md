@@ -127,7 +127,7 @@ python -m pip install -e .
 
 ## Input Format
 
-SPINNER expects a tab, comma, or whitespace-delimited edge list. The first two columns are node identifiers and the third column is an edge weight in `[0, 1]`. Invalid lines are rejected with their line numbers rather than coerced; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md#edge-list-format).
+SPINNER expects a tab, comma, or whitespace-delimited edge list. The first two columns are node identifiers and the third column is the interaction probability, strictly between 0 and 1 (`0 < weight < 1`; 0 and 1 are not valid). Invalid lines are rejected with their line numbers rather than coerced; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md#edge-list-format).
 
 ```tsv
 node1 node2 weight

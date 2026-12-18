@@ -32,6 +32,8 @@ cases = {
     "square, all 1.0": "A B 1\nB C 1\nC D 1\nD A 1",
     "path, all 1.0": "A B 1\nB C 1\nC D 1",
     "triangle+tail, one 1.0": "A B 1\nB C 0.9\nA C 0.9\nC D 0.8",
+    # Valid under 0 < w < 1, but within WIPER2's tie tolerance of 1: still fails.
+    "path, one weight 0.99999999999999": "A B 0.9\nB C 0.99999999999999\nC D 0.8",
 }
 for name, txt in cases.items():
     try:
@@ -59,8 +61,9 @@ attempt("mixed bad weights / duplicate", lambda: read_interactions_text(txt).val
 attempt("first line 'A B 0.9x'", lambda: read_interactions_text("A B 0.9x\nB C 0.8\nC D 0.7").values.tolist())
 attempt("missing weight on line 2", lambda: read_interactions_text("A B 0.9\nB C\nC D 0.7").values.tolist())
 attempt("numeric-looking node IDs", lambda: read_interactions_text("007\t0123\t0.9\n7157\t4193\t0.7").values.tolist())
-p = analyze_edges_text("A B 0.9\nB C 0.8\nC D 0", iterations=20)
-print("  zero-weight edge C-D: wiper1 =", _e := next(e for e in p["edges"] if e["id"] == "C\tD")["wiper1"], "| warnings:", p["summary"].get("warnings"))
+attempt("zero-weight edge C-D (weights must be 0 < w < 1)", lambda: [
+    (e["id"], e["rawWeight"], e["wiper1"]) for e in analyze_edges_text("A B 0.9\nB C 0.8\nC D 0", iterations=20)["edges"] if e["id"] == "C\tD"])
+attempt("weight exactly 1.0", lambda: read_interactions_text("A B 1.0\nB C 0.8").values.tolist())
 
 # --- 4. iteration override vs engine defaults
 show("P0-D  SPINNER iterations=80 vs engine defaults (WIPER 200, WINNER 100)")
