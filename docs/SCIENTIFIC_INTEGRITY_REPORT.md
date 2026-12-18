@@ -22,9 +22,10 @@ Branch `claude/bold-hawking-r4rinn`, based on `1ea99b3` (SPINNER 1.145).
   happened, or shows the value as missing.
 - The scientific fixes came first. Performance was measured but not
   optimised (§7).
-- The change was independently reviewed (§11). The review found one blocking
-  issue and several over-claims in the first draft. All of them were fixed and
-  are covered by tests before this report was finalised.
+- The change was independently reviewed in two rounds (§11). Each round found
+  a blocking issue (raw weights under WIPER labels; then a default probability
+  in the trip planner) and several over-claims. All findings were fixed and
+  covered by tests before this report was finalised.
 
 Software: SPINNER 1.145 (`1ea99b3`), wiper-net 0.1.0 (`b06bb9d`), winner-net
 0.1.1 (`28efa1c`), Python 3.13, NumPy 2.5.5, SciPy 1.18.1, pandas 3.1.2.
@@ -36,10 +37,10 @@ These are the same engine commits as the C-108 validation
 | ID | Severity | Finding | Where | Disposition |
 |---|---|---|---|---|
 | P0-1 | Critical | Browser fabricates WIPER1/WIPER2/WINNER scores whenever `/api/analyze` fails | `web/index.html` | **Fixed** (removed) |
-| P0-2 | Critical | UI shows raw weight and raw rank labelled as the WIPER1/WIPER2 value whenever an engine score is missing | `web/app.js` `edgeValue` / `edgeRank` | **Fixed** (found by the independent review) |
+| P0-2 | Critical | UI shows raw weight / raw rank labelled as the WIPER1/WIPER2 value when an engine score is missing, and the trip planner gives such edges (and zero-weight edges) a default probability of 1e-6 | `web/app.js` `edgeValue`, `edgeRank`, `routeProbability` | **Fixed** (found by the independent review) |
 | P0-3 | Critical | Bad input silently coerced or pruned; node IDs rewritten | `webapp.read_interactions_text` → `wiper.io.normalize_interactions` | **Fixed** in SPINNER (validation) |
 | P0-4 | High | WIPER2 ranks co-path-degree-0 edges on a different scale (barbell anomaly) | `wiper.pathflow.winner_initial_score` + restart | **Flagged** in SPINNER; engine decision needed (§4.1) |
-| P0-5 | High | WIPER2 cannot score any network in which a weight-1.0 (or near-1.0) edge has a further neighbour | `wiper.pathflow._dijkstra_all_predecessors` | **Explained** in SPINNER; engine decision needed (§4.2) |
+| P0-5 | High | WIPER2 often fails on networks containing a weight-1.0 (or near-1.0) edge; whether it fails depends on structure and node order | `wiper.pathflow._dijkstra_all_predecessors` | **Explained** in SPINNER; engine decision needed (§4.2) |
 | P1-1 | Medium | Failure messages advise users to "break tied edge weights" (alter data) and attribute memory/overflow errors in any engine to tied-path enumeration | `webapp._describe_overflow` | **Fixed** |
 | P1-2 | Medium | WIPER p-values: the fitted-normal branch flags *low*-scoring edges significant; the empirical branch does not | `wiper.stats.ranking_pvalues` | Engine decision needed (§4.3) |
 | P1-3 | Medium | Path-load detail ignores the request's `maxPathsPerPair`; the Vercel function does not forward it | `webapp._pathflow_debug`, `api/analyze.py` | **Fixed** |
@@ -83,13 +84,29 @@ export's `score` column. This happened:
 
 Fix:
 
-- Missing scores are `null` and shown as missing.
+- Missing scores are `null` and shown as missing. Edges without a score in
+  the selected metric are not drawn, and the status badge says how many
+  (e.g. "3/4 edges shown (1 without a WIPER2 score hidden)").
 - If the selected engine was not computed for the whole network, the view
-  switches to the labelled **Raw** metric and posts a notice.
+  switches to the labelled **Raw** metric and posts a notice; the legend reads
+  "WIPER2: no scores for this network" if the user selects it anyway.
+- **Trip planner:** `routeProbability()` returned `1e-6` for any missing or
+  non-positive value, so edges without a WIPER2 weight, and zero-weight edges,
+  were routable with an invented probability and reported under the "WIPER2"
+  badge (e.g. leg `A→D p 0.000 · −log p 13.816` = −ln 1e-6). Now such edges are
+  not traversable in that mode. If no route remains, the message says how many
+  edges lack a value. The route mode also switches to Raw when its engine was
+  not computed, and the trip summary uses the route mode's own label.
+  Open item: WIPER W values ≥ 1 are still capped at 0.999999 for routing, as
+  before. Whether WIPER W should be read as a probability for routing is a
+  question for the maintainers.
 
-End-to-end check against the real backend with an all-1.0 square: metric
-switched to `raw`; notice "WIPER2 was not computed for this network (see
-warnings), so the view switched to Raw weights. No WIPER2 values are shown."
+End-to-end checks: with the real backend and an all-1.0 square, the metric
+switched to `raw` with the notice "WIPER2 was not computed for this network
+(see warnings), so the view switched to Raw weights. No WIPER2 values are
+shown." The reviewer's own Chromium scripts, re-run on the final code, show
+the trip A→F routed in Raw mode on real weights only, and no stale legend,
+route or scores after a failed analysis.
 
 ### P0-3: silent coercion and pruning of input
 
@@ -115,14 +132,15 @@ the raw table and in `inputEdgeCount`, with no warning.
 
 - its weight field is not a number;
 - it is not a missing-value marker (`NA`, `N/A`, `null`, `-`, …);
-- neither of its node fields appears later in the file.
+- it does not start like a number (`0.9x`, `0,9`, `0.9 # note`).
 
 So real headers such as `node1 node2 weight` and `a b -log10p` are accepted,
-while a malformed first edge is rejected.
-
-**Residual risk:** a malformed first line whose two endpoints appear nowhere
-else in the file is still read as a header. It is recorded in
-`summary.input.header`, but the UI does not show it.
+while a first edge with a mistyped weight is rejected. **Whenever a line is
+taken as a header, it is reported** in `summary.notices` and in the explorer
+("Line 1 was read as a column header: …"), so no line is dropped silently.
+Remaining ambiguity: a first edge with a word as its weight (`A B high`) is
+read as a header, but the notice makes that visible. A header label that
+starts with a digit (`2nd`) is rejected; rename it or prefix it with `#`.
 
 **Fidelity:** the validated rows still go through
 `wiper.io.normalize_interactions`. A test compares the new reader with an
@@ -167,7 +185,12 @@ is below `tie_tolerance = 1e-12`, so Dijkstra accepts a "tie" back across the
 edge and records **cyclic predecessors** (u→v and v→u). `_enumerate_paths`
 then recurses until Python's recursion limit, or until the path cap if that
 is lower. **No cycle in the graph is needed**: the path A–B(0.9)–C(1.0)–D(0.8)
-fails, and so does a weight of 0.99999999999999.
+fails, and so does a weight of 0.99999999999999. Failure is not guaranteed:
+it depends on node order (`A B 1.0 / B C 0.9 / C D 0.8` scores fine, while
+the mirror `X A 0.5 / A B 1.0 / B C 0.9` fails). SPINNER counts an edge as
+near-1.0 when a there-and-back step over it costs no more than the tie
+tolerance (2·cost ≤ 1e-12), which matches where the failure starts (verified
+at cost 4.9e-13 fails, 5.1e-13 does not).
 
 | Network | Before | After |
 |---|---|---|
@@ -206,7 +229,7 @@ approximate values are substituted."
 | `src/spinner/web/app.js` | `edgeValue` / `edgeRank` return null instead of raw values; `clearResults()` on failure; `ensureMetricAvailable()`; WIPER2 caution in reason, tooltip and details |
 | `src/spinner/webapp.py` | `parse_edge_list` / `InputValidationError` (BOM, header rule, verbatim IDs, quoted fields, original tokens in messages); precise, engine-specific failure messages; WIPER2 `coPathDegree` / `copathIsolated` / `comparable`; path-load detail uses the request's cap; `summary.input` (capped `{count, items}` listings) and `summary.provenance` (engine defaults read from the installed signatures, fail-safe) |
 | `api/analyze.py` | Forwards `maxPathsPerPair` |
-| `tests/test_scientific_integrity.py` | 49 regression tests |
+| `tests/test_scientific_integrity.py` | 57 regression tests |
 | `validation/` | Synthetic panel, exact before/after comparison, Python and browser reproduction scripts |
 | `README.md`, `docs/INTEGRATION.md`, `CHANGELOG.md` | Document the behaviour; remove the "fabricated fallback" feature and the advice to alter weights |
 
@@ -331,7 +354,7 @@ only produces the path-load column. Proposed next steps, for approval:
 
 ## 8. Tests
 
-- **SPINNER: 56 passed** (7 existing + 49 new).
+- **SPINNER: 64 passed** (7 existing + 57 new).
 - **WIPER: 20 passed, 3 skipped.** The skipped historical-file tests need the
   PI's local data.
 - **WINNER: 13 passed, 1 skipped.** The engine suites are unchanged.
@@ -340,14 +363,17 @@ only produces the path-load column. Proposed next steps, for approval:
   - dropping BOM handling;
   - the raw-weight fallback in `edgeValue`;
   - the old header rule;
-  - removing the range check.
+  - removing the range check;
+  - the 1e-6 default probability in the trip planner.
 
 The new tests pin:
 
 - **Frontend:** no fetch reassignment in any spelling; no raw values under
-  engine labels (the real `app.js` functions are executed in Node); results
+  engine labels and no default probability in the trip planner (the real
+  `app.js` functions are executed in Node); results, legends and route
   cleared on failure.
-- **Input:** 12 rejection cases with line detail; header detection; BOM;
+- **Input:** 15 rejection cases with line detail; header detection and
+  header notices; header-only input; BOM;
   verbatim IDs; CSV quoting; legacy-reader parity on 11 inputs; structural
   exclusions reported; an accurate zero-weight warning with novel edges.
 - **Engine fidelity:** exact equality with direct WIPER1, WIPER2 and WINNER
@@ -355,7 +381,8 @@ The new tests pin:
 - **WIPER2 annotations:** the barbell `comparable` flags with unchanged scores
   and the engine's co-path degree; bypassed edges not flagged.
 - **Failure messages:** near-1.0 failures on the square, the path and the
-  near-1 weight; the path-cap variant ("will not help"); five
+  near-1 weight; the near-1.0 detection band; the path-cap variant ("will not
+  help"); five
   failure-attribution cases.
 - **Plumbing:** path cap passed through; provenance recorded; Vercel
   forwarding.
@@ -408,6 +435,17 @@ test quality. Each finding and how it was resolved:
 | Stale results after a failed analysis | Nit | Cleared (P1-4) |
 | UI cannot raise `maxPathsPerPair` | Nit | Documented (§10) |
 | Wrong usage line in the browser script | Nit | Fixed |
+
+Second round (re-review of the fixes above):
+
+| Finding | Severity | Resolution |
+|---|---|---|
+| Trip planner substitutes p = 1e-6 under the "WIPER2" label; trip summary used the edge-metric label | Blocking | Fixed (P0-2); Node-executed route test; mutation check |
+| Header rule still dropped some bad first lines silently (`0.9x` with unused endpoints, `0,9`, `0.9 # note`) and rejected real headers whose labels are node names | Should-fix | Number-like rule plus a visible header notice; header-only error; tests |
+| Docs overstated when WIPER2 fails on weight-1.0 edges | Should-fix | Reworded (depends on structure and node order) |
+| Near-1.0 detection flagged weights that do not fail (needs 2·cost ≤ tol) | Should-fix | Band corrected; boundary tests at 4.9e-13 / 5.1e-13 / 1e-12 |
+| Failure state left legend, route and other panels; export threw after a failure; route panel carried over to a new network | Should-fix | Cleared; exports report "no results"; route reset on each analysis |
+| Unscored edges hidden without explanation; placeholder legend scale; unstable sort; weak novel-edge test; CHANGELOG overstatements | Nits | Status badge count; "no scores" legend; stable comparator; strict assertion; CHANGELOG corrected |
 
 The reviewer reported no problems in:
 

@@ -7,6 +7,7 @@ import csv
 import inspect
 import json
 import math
+import re
 import socket
 import sys
 import threading
@@ -64,22 +65,28 @@ def _parse_weight(token: str) -> float | None:
 _MISSING_TOKENS = frozenset({"", "na", "n/a", "nan", "null", "none", "nil", "-", "--", "?", "."})
 
 
-def _is_header(first: list[str], later_nodes: set[str]) -> bool:
+# A token that starts like a number ("0.9x", "0,9", "1e", ".5a", "-0.3?") is a
+# mistyped weight, not a column label ("weight", "-log10p", "combined_score").
+_NUMERIC_LIKE = re.compile(r"^[+-]?\.?\d")
+
+
+def _is_header(first: list[str]) -> bool:
     """Decide whether the first non-comment line is a column header.
 
-    It is a header only if its weight field is not a number, is not a
-    missing-value marker, and neither of its first two fields is used as a
-    node anywhere else in the file. Otherwise it is treated as data, so a
-    malformed first edge (e.g. ``A B 0.9x`` or ``A B NA``) is rejected with
-    its line number instead of being discarded as a "header".
+    It is a header only if its weight field is not a number, not a
+    missing-value marker (``NA``, ``null``, ...) and does not start like a
+    number. Otherwise the line is data, and a malformed weight is rejected
+    with its line number. A detected header is always reported back to the
+    user (``summary.notices``), so a line is never dropped silently.
     """
     if len(first) < 3:
         return False
-    if _parse_weight(first[2]) is not None:
+    token = first[2].strip()
+    if _parse_weight(token) is not None:
         return False
-    if first[2].strip().lower() in _MISSING_TOKENS:
+    if token.lower() in _MISSING_TOKENS or _NUMERIC_LIKE.match(token):
         return False
-    return first[0] not in later_nodes and first[1] not in later_nodes
+    return True
 
 
 # How many offending lines to quote in a validation message.
@@ -110,15 +117,18 @@ def _wiper2_tie_tolerance() -> float:
 
 
 def _near_zero_cost(weight: float, tie_tolerance: float) -> bool:
-    """True if WIPER2's path cost for ``weight`` is within its tie tolerance.
+    """True if a there-and-back step over this edge ties in WIPER2.
 
-    Mirrors ``wiper.pathflow`` exactly: cost = -log(clip(w, tiny, nextafter(1, 0))).
+    WIPER2's cost is ``-log(clip(w, tiny, nextafter(1, 0)))`` (mirrored
+    exactly). Going u -> v -> u over the edge adds ``2 * cost``; when that is
+    within the tie tolerance, the shortest-path search records v as a tied
+    predecessor of u as well as u of v, i.e. a predecessor cycle.
     """
     if weight <= 0.0:
         return False
     upper = float(np.nextafter(1.0, 0.0))
     clipped = min(max(weight, float(np.finfo(np.float64).tiny)), upper)
-    return -math.log(clipped) <= tie_tolerance
+    return 2.0 * -math.log(clipped) <= tie_tolerance
 
 
 def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -156,11 +166,17 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         raise InputValidationError("Provide at least one edge with source, target, and weight.")
     sep = _splitter(numbered[0][1])
     split_lines = [(no, line, _split(line, sep)) for no, line in numbered]
-    later_nodes = {f for _, _, fields in split_lines[1:] for f in fields[:2]}
     header: list[str] | None = None
-    if _is_header(split_lines[0][2], later_nodes):
+    header_line: int | None = None
+    if _is_header(split_lines[0][2]):
         header = split_lines[0][2]
+        header_line = split_lines[0][0]
         split_lines = split_lines[1:]
+    if not split_lines:
+        raise InputValidationError(
+            f"Only a header line was found (line {header_line}: {' | '.join(header or [])}); "
+            "provide at least one edge with source, target, and weight."
+        )
 
     errors: dict[str, list[str]] = {"fields": [], "weight": [], "range": [], "name": []}
     rows: list[tuple[str, str, float]] = []
@@ -238,6 +254,7 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
     edge_df = normalize_interactions(frame)
     report: dict[str, Any] = {
         "header": header,
+        "headerLine": header_line,
         "dataLines": len(rows),
         "edges": len(edge_df),
         "linesWithExtraColumns": extra_columns,
@@ -247,6 +264,18 @@ def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         "nearUnitWeightEdges": _listing(near_unit),
     }
     return edge_df, report
+
+
+def _input_notices(report: dict[str, Any]) -> list[str]:
+    """Informational messages about how the input was read (not warnings)."""
+    out = []
+    if report["header"] is not None:
+        out.append(
+            f"Line {report['headerLine']} was read as a column header: "
+            f"{' | '.join(report['header'])}. If it is an edge, its weight is not a number; "
+            "fix it or prefix the line with # to make the choice explicit."
+        )
+    return out
 
 
 def _input_warnings(report: dict[str, Any]) -> list[str]:
@@ -397,11 +426,12 @@ _NOT_SUBSTITUTED = "No approximate values are substituted."
 
 def _near_unit_explanation(count: int) -> str:
     return (
-        f"The network has {count} edge(s) with weight 1.0 (or within WIPER2's tie tolerance "
-        "of 1.0). Their path cost -log(w) is below that tolerance, so tied shortest paths "
-        "can run back and forth along them and WIPER2's path search records cyclic "
-        "predecessors whenever such an edge has a further neighbour. This is a known WIPER2 "
-        "engine limitation pending maintainer review (docs/SCIENTIFIC_INTEGRITY_REPORT.md)"
+        f"The network has {count} edge(s) with weight 1.0 (or so close to 1.0 that a "
+        "there-and-back step over them costs less than WIPER2's tie tolerance). Such a step "
+        "counts as a tied shortest path, so WIPER2's path search can record cyclic "
+        "predecessors; whether it does depends on the network and node order. This is a "
+        "known WIPER2 engine limitation pending maintainer review "
+        "(docs/SCIENTIFIC_INTEGRITY_REPORT.md)"
     )
 
 
@@ -652,6 +682,7 @@ def analyze_edges_text(
         "wiper2Available": bool(map2),
         "winnerAvailable": bool(node_scores),
         "input": input_report,
+        "notices": _input_notices(input_report),
         "provenance": _provenance(
             iterations=iterations,
             include_novel=include_novel,

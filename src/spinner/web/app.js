@@ -332,6 +332,13 @@ function edgeRank(edge, metric) {
   return scores && scores.rank ? scores.rank : null;
 }
 
+// Edges with no score in the selected metric are not drawn; say so.
+function unscoredNote() {
+  if (!state.data || state.metric === "raw") return "";
+  const n = state.data.edges.filter((edge) => edgeValue(edge) === null).length;
+  return n ? ` (${n} without a ${metricLabel()} score hidden)` : "";
+}
+
 // Clear every rendered result so a failed analysis never leaves the previous
 // network's scores on screen next to the new input.
 function clearResults() {
@@ -343,7 +350,11 @@ function clearResults() {
   if (els.rows) els.rows.replaceChildren();
   if (els.nodeRows) els.nodeRows.replaceChildren();
   if (els.selected) els.selected.replaceChildren();
-  document.body.classList.remove("hasNetwork");
+  if (els.edgeLegend) els.edgeLegend.textContent = "";
+  if (els.sizeLegend) els.sizeLegend.textContent = "";
+  if (els.explorerDetails) els.explorerDetails.hidden = true;
+  if (els.explorerSearchResults) els.explorerSearchResults.hidden = true;
+  renderRouteDirections(null);
 }
 
 // If the selected edge engine was not computed for this network, show the
@@ -356,6 +367,18 @@ function ensureMetricAvailable(summary) {
   const engine = state.metric === "wiper1" ? "WIPER1" : "WIPER2";
   setSegment("metricSegments", "metric", "raw", "data-metric");
   addChatMessage("agent", `${engine} was not computed for this network (see warnings), so the view switched to Raw weights. No ${engine} values are shown.`);
+}
+
+// Same for the trip planner: never route on an engine that was not computed.
+function ensureRouteModeAvailable(summary) {
+  const mode = state.routeMode;
+  const missing =
+    (mode === "wiper1" && summary && summary.wiper1Available === false) ||
+    (mode === "wiper2" && summary && summary.wiper2Available === false);
+  if (!missing) return;
+  state.routeMode = "raw";
+  document.querySelectorAll("#routeModeSegments button[data-route-mode]").forEach((b) =>
+    b.classList.toggle("active", b.getAttribute("data-route-mode") === "raw"));
 }
 
 function nodeValue(node) {
@@ -473,6 +496,10 @@ function renderEdgeLegend(edges, minScore, maxScore) {
   if (!els.edgeLegend) return;
   if (!edges.length) {
     els.edgeLegend.textContent = "";
+    return;
+  }
+  if (!finiteValues(edges, scaledEdgeValue).length) {
+    els.edgeLegend.textContent = `${metricLabel()}: no scores for this network`;
     return;
   }
   const values = [0, 0.5, 1].map((t) => minScore + (maxScore - minScore) * t);
@@ -985,7 +1012,7 @@ function drawNetwork() {
   // Reflect the actual on-screen counts (post-filter, post-culling) in the badge.
   if (els.summary && state.data.summary) {
     const s = state.data.summary;
-    els.summary.textContent = `${drawnNodes}/${s.nodeCount} nodes, ${drawnEdges}/${s.inputEdgeCount} edges shown`;
+    els.summary.textContent = `${drawnNodes}/${s.nodeCount} nodes, ${drawnEdges}/${s.inputEdgeCount} edges shown${unscoredNote()}`;
   }
 }
 
@@ -1118,8 +1145,9 @@ function renderTable() {
     .sort((a, b) => {
       const av = scaledEdgeValue(a);
       const bv = scaledEdgeValue(b);
-      if (av === null || av === undefined || !Number.isFinite(av)) return 1;
-      if (bv === null || bv === undefined || !Number.isFinite(bv)) return -1;
+      const aMissing = av === null || av === undefined || !Number.isFinite(av);
+      const bMissing = bv === null || bv === undefined || !Number.isFinite(bv);
+      if (aMissing || bMissing) return Number(aMissing) - Number(bMissing);
       return bv - av;
     });
   els.rows.replaceChildren();
@@ -1429,22 +1457,27 @@ function findNodeId(value) {
   return insensitive ? insensitive.id : null;
 }
 
+// Probability used for routing, or null when the selected mode has no
+// positive value for this edge (engine not computed, zero-weight edge, ...).
+// Such edges are not traversable in that mode: no default probability is
+// substituted. (Values >= 1 are capped just below 1 so -log p stays > 0.)
 function routeProbability(edge, mode) {
-  // Use the WIPER weight (normalized [0,1] probability) rather than the
-  // UFC `score`, which is an unbounded counts-like quantity. Top edges have
-  // score ≈ 1 and produce p=1.000, −log p=0.000 — not a probability.
+  // Use the WIPER weight W rather than the unbounded UFC `score`.
   let p;
-  if (mode === "raw") p = Number(edge.rawWeight);
-  else if (mode === "wiper1") p = edge.wiper1 && Number(edge.wiper1.weight);
-  else if (mode === "wiper2") p = edge.wiper2 && Number(edge.wiper2.weight);
-  else p = Number(edge.rawWeight);
-  if (!Number.isFinite(p) || p <= 0) return 1e-6;
+  if (mode === "raw") p = edge.rawWeight;
+  else if (mode === "wiper1") p = edge.wiper1 ? edge.wiper1.weight : null;
+  else if (mode === "wiper2") p = edge.wiper2 ? edge.wiper2.weight : null;
+  else p = edge.rawWeight;
+  if (p === null || p === undefined) return null;
+  p = Number(p);
+  if (!Number.isFinite(p) || p <= 0) return null;
   return Math.min(0.999999, p);
 }
 
 function routeEdgeCost(edge, mode) {
   if (mode === "hops") return 1;
-  return -Math.log(routeProbability(edge, mode));
+  const p = routeProbability(edge, mode);
+  return p === null ? null : -Math.log(p);
 }
 
 function routeStrength(edge) {
@@ -1458,6 +1491,7 @@ function bestRoute(sourceId, targetId, mode) {
   state.data.edges.forEach((edge) => {
     if (!graph.has(edge.source) || !graph.has(edge.target)) return;
     const cost = routeEdgeCost(edge, mode);
+    if (cost === null) return; // no value in this mode: not traversable
     graph.get(edge.source).push({ node: edge.target, edge, cost });
     graph.get(edge.target).push({ node: edge.source, edge, cost });
   });
@@ -1555,7 +1589,7 @@ function routeSummary(route) {
     const to = route.nodes[index + 1];
     return `${from}-${to} p ${fmt(routeProbability(edge, mode))}`;
   });
-  return `Trip ${route.sourceId} to ${route.targetId}: ${route.nodes.join(" -> ")}. ${route.edges.length} leg${route.edges.length === 1 ? "" : "s"}; average ${metricLabel()} strength ${fmt(route.averageStrength)}. Legs: ${legs.join("; ")}.`;
+  return `Trip ${route.sourceId} to ${route.targetId}: ${route.nodes.join(" -> ")}. ${route.edges.length} leg${route.edges.length === 1 ? "" : "s"}; average ${routeModeLabel(mode)} strength ${fmt(route.averageStrength)}. Legs: ${legs.join("; ")}.`;
 }
 
 function centerRoute(route) {
@@ -1597,7 +1631,10 @@ function planTrip(sourceValue, targetValue) {
   if (!route) {
     state.plannedRoute = null;
     render();
-    addChatMessage("agent", `No connected route found between ${sourceId} and ${targetId}.`);
+    const mode = state.routeMode || "wiper2";
+    const unscored = mode === "hops" ? 0 : state.data.edges.filter((edge) => routeProbability(edge, mode) === null).length;
+    const why = unscored ? ` ${unscored} edge(s) have no positive ${routeModeLabel(mode)} value and cannot be traversed in this mode.` : "";
+    addChatMessage("agent", `No connected route found between ${sourceId} and ${targetId} using ${routeModeLabel(mode)}.${why}`);
     return false;
   }
   state.plannedRoute = {
@@ -1638,7 +1675,7 @@ function render() {
   const s = state.data.summary;
   const nodeIds = activeNodeIds();
   const edgeIds = activeEdgeIds(nodeIds);
-  els.summary.textContent = `${nodeIds.size}/${s.nodeCount} nodes, ${edgeIds.size}/${s.inputEdgeCount} edges shown`;
+  els.summary.textContent = `${nodeIds.size}/${s.nodeCount} nodes, ${edgeIds.size}/${s.inputEdgeCount} edges shown${unscoredNote()}`;
   if (els.viewSummary) {
     const routeText = state.plannedRoute ? `, trip ${state.plannedRoute.sourceId} to ${state.plannedRoute.targetId}` : "";
     els.viewSummary.textContent = `${state.layoutMode.toUpperCase()} layout, ${metricLabel()} ${state.metric === "raw" ? "raw" : state.edgeMeasure.toUpperCase()} view, ${state.edgeScale} edge scale${routeText}`;
@@ -1682,7 +1719,9 @@ async function analyze() {
     return;
   }
   state.data = result;
+  renderRouteDirections(null); // a previous network's trip never carries over
   ensureMetricAvailable(result.summary);
+  ensureRouteModeAvailable(result.summary);
   state.positions = new Map();
   state.layoutSignature = "";
   state.plannedRoute = null;
@@ -1692,6 +1731,8 @@ async function analyze() {
   state.selectedKind = null;
   state.detailsHidden = true;
   render();
+  const notices = (result.summary && result.summary.notices) || [];
+  if (notices.length) addChatMessage("agent", `Input: ${notices.join(" ")}`);
   const warns = (result.summary && result.summary.warnings) || [];
   if (warns.length) {
     addChatMessage("agent", `Analysis warnings:\n- ${warns.join("\n- ")}`);
@@ -1807,10 +1848,15 @@ function makeGeneterrain() {
 }
 
 function rowsToTsv(rows) {
+  if (!rows) return "";
   return rows.map((row) => row.map((value) => value === null || value === undefined ? "" : String(value)).join("\t")).join("\n");
 }
 
 function downloadText(filename, text, type = "text/tab-separated-values;charset=utf-8") {
+  if (!state.data) {
+    addChatMessage("agent", "There are no analysis results to export.");
+    return;
+  }
   const blob = new Blob([text], { type });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -1926,6 +1972,7 @@ function outputNotionReport() {
 }
 
 function htmlTable(rows) {
+  if (!rows) return "";
   return `<table>${rows.map((row, i) => `<tr>${row.map((cell) => `<${i === 0 ? "th" : "td"}>${escapeHtml(cell === null || cell === undefined ? "" : cell)}</${i === 0 ? "th" : "td"}>`).join("")}</tr>`).join("")}</table>`;
 }
 

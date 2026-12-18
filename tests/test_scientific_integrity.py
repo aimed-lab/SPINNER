@@ -83,11 +83,42 @@ console.log(JSON.stringify([
     assert json.loads(out) == [None, None, 0.4, 1, 0.7, 3, None, None]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_route_planner_never_substitutes_a_probability():
+    src = WEB_JS.read_text(encoding="utf-8")
+    fns = ("routeProbability", "routeEdgeCost", "routeModeLabel", "bestRoute")
+    script = "\n".join(_js_function(src, n) for n in fns) + """
+const e = (s, t, raw, w2) => ({ id: s + t, source: s, target: t, rawWeight: raw, wiper1: null, wiper2: w2 === null ? null : { weight: w2 } });
+const state = { routeMode: "wiper2", data: {
+  nodes: ["A", "B", "C", "D"].map((id) => ({ id })),
+  edges: [e("A", "B", 0.9, 0.5), e("B", "C", 0.8, null), e("C", "D", 0, null), e("A", "C", 0.1, 0.2)] } };
+const r2 = bestRoute("A", "C", "wiper2");
+console.log(JSON.stringify({
+  missing: routeProbability(state.data.edges[1], "wiper2"),
+  zeroRaw: routeProbability(state.data.edges[2], "raw"),
+  missingCost: routeEdgeCost(state.data.edges[1], "wiper2"),
+  w2Route: r2 && r2.nodes,
+  w2ToD: bestRoute("A", "D", "wiper2"),
+  rawToD: bestRoute("A", "D", "raw"),
+  rawRoute: bestRoute("A", "C", "raw").nodes,
+}));
+"""
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out["missing"] is None and out["zeroRaw"] is None and out["missingCost"] is None
+    assert out["w2Route"] == ["A", "C"]  # B-C has no WIPER2 value, so A-B-C is not available
+    assert out["w2ToD"] is None and out["rawToD"] is None  # C-D: no WIPER2 score, raw weight 0
+    assert out["rawRoute"] == ["A", "B", "C"]
+
+
 def test_failed_analysis_clears_previous_results():
     src = WEB_JS.read_text(encoding="utf-8")
     analyze = _js_function(src, "analyze")
     assert analyze.count("clearResults();") == 2  # network error and non-OK response
     assert "ensureMetricAvailable(result.summary)" in analyze
+    assert "ensureRouteModeAvailable(result.summary)" in analyze
+    clear = _js_function(src, "clearResults")
+    for part in ("els.edgeLegend", "els.sizeLegend", "renderRouteDirections(null)", "explorerSearchResults"):
+        assert part in clear
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +138,10 @@ def test_failed_analysis_clears_previous_results():
         ("A\tB\t0.9\nB\tC\t1_0\n", "not a number"),  # float() would read 10.0
         ("A B 0.9x\nB C 0.8\n", "not a number"),  # was dropped as a "header"
         ("A\tB\tNA\nA\tC\t0.5\n", "not a number on line 1"),  # missing-value marker
-        ("A\tB\thigh\nA\tC\t0.5\n", "not a number on line 1"),  # endpoint used later
+        ("X\tY\t0,9\nC\tD\t0.8\n", "not a number on line 1"),  # decimal comma
+        ("X\tY\t0.9 # note\nC\tD\t0.8\n", "not a number on line 1"),  # trailing comment
+        ("A B 0.9x\nC D 0.8\nD E 0.7\n", "not a number on line 1"),  # endpoints unused later
+        ("node1\tnode2\tweight\n", "Only a header line was found"),
         ("A\tB\t0.1234567\nA\tB\t0.12345671\n", "0.1234567 (line 1) vs 0.12345671 (line 2)"),
         ("A\tB\t0.9\nB\tA\t0.2\n", "different weights"),  # last one silently won
     ],
@@ -123,9 +157,20 @@ def test_header_is_still_detected():
     assert frame.values.tolist() == [["A", "B", 0.7], ["B", "C", 0.8]]
     _, report = parse_edge_list("#comment\nnode1,node2,combined_score\nA,B,0.7\n")
     assert report["header"] == ["node1", "node2", "combined_score"]
-    # Header labels that start like a number are fine when they are clearly labels.
+    # Header labels that start with a sign but not a digit are labels.
     _, report = parse_edge_list("a\tb\t-log10p\nX\tY\t0.5\n")
     assert report["header"] == ["a", "b", "-log10p"]
+    # A header label may also be a node name.
+    frame, report = parse_edge_list("node1\tnode2\tweight\nnode1\tnode2\t0.5\n")
+    assert report["header"] == ["node1", "node2", "weight"] and len(frame) == 1
+
+
+def test_a_detected_header_is_always_reported():
+    payload = analyze_edges_text("A\tB\thigh\nA\tC\t0.5\nC\tD\t0.4\n", iterations=5)
+    assert payload["summary"]["input"]["header"] == ["A", "B", "high"]
+    assert payload["summary"]["notices"][0].startswith("Line 1 was read as a column header: A | B | high")
+    plain = analyze_edges_text("A\tB\t0.5\nB\tC\t0.4\n", iterations=5)
+    assert plain["summary"]["notices"] == []
 
 
 def test_utf8_bom_does_not_create_a_phantom_node():
@@ -210,9 +255,8 @@ def test_zero_weight_warning_is_accurate_with_novel_edges():
     ac = _edge(payload, "A", "C")
     msg = next(w for w in payload["summary"]["warnings"] if "weight 0" in w)
     assert ac["wiper2"] is None
-    if ac["wiper1"] is not None:  # WIPER1 may infer the pair as a novel edge
-        assert ac["wiper1"]["extended"] is True
-        assert "inferred edge, marked extended" in msg
+    assert ac["wiper1"] is not None and ac["wiper1"]["extended"] is True  # inferred by WIPER1
+    assert "inferred edge, marked extended" in msg
     assert "without WIPER1" not in msg
 
 
@@ -326,6 +370,15 @@ def test_near_unit_weight_failure_is_explained_and_not_substituted(text, count):
     assert "No approximate values are substituted" in msg
     assert "break tied" not in " ".join(s["warnings"])  # never advise perturbing the data
     assert s["wiper1Available"] and s["winnerAvailable"]
+
+
+@pytest.mark.parametrize("cost, flagged, fails", [(4.9e-13, True, True), (5.1e-13, False, False), (1e-12, False, False)])
+def test_near_unit_detection_matches_where_wiper2_actually_fails(cost, flagged, fails):
+    w = float(np.exp(-cost))
+    text = f"A\tB\t0.9\nB\tC\t{w!r}\nC\tD\t0.8\n"
+    payload = analyze_edges_text(text, iterations=5)
+    assert (payload["summary"]["input"]["nearUnitWeightEdges"]["count"] == 1) is flagged
+    assert payload["summary"]["wiper2Available"] is (not fails)
 
 
 def test_path_cap_on_near_unit_network_says_raising_the_cap_will_not_help():

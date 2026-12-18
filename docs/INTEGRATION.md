@@ -21,9 +21,10 @@ deep-link or API call is stateless.
 
 A tab-, comma-, or whitespace-delimited list. Columns: `node1`, `node2`,
 `weight`, where weight is a probability-like score in `[0, 1]`. A header row is
-optional: the first line is a header only if its weight field is not a number
-or a missing-value marker (`NA`, `null`, …) and neither of its two node fields
-appears later in the file. Lines starting with `#` and a leading UTF-8 BOM are
+optional: the first line is a header only if its weight field is not a number,
+not a missing-value marker (`NA`, `null`, …) and does not start like a number
+(`0.9x`, `0,9`); a detected header is always reported in `summary.notices`.
+Lines starting with `#` and a leading UTF-8 BOM are
 ignored. Node identifiers are kept verbatim (`007` stays `007`); extra columns
 are ignored.
 
@@ -261,7 +262,11 @@ Notes:
 - `summary.input` describes what was read: `header`, and `{count, items}`
   listings (at most 50 items each) of `selfLoopsExcluded`,
   `repeatedIdenticalPairs`, `zeroWeightEdges` and `nearUnitWeightEdges`
-  (weight within WIPER2's tie tolerance of 1.0).
+  (weight 1.0, or close enough that a there-and-back step costs less than
+  WIPER2's tie tolerance).
+- `summary.notices` (array of strings) reports how the input was read, e.g.
+  that line 1 was taken as a column header. Notices are informational;
+  `summary.warnings` are caveats about the results.
 - `summary.provenance` records the engine versions and every parameter used
   (σ, iterations, tie tolerance, path cap, …) so results can be reproduced.
 
@@ -269,9 +274,9 @@ Notes:
 
 Dense or heavily tied-weight graphs can overwhelm WIPER's shortest-path
 enumeration (more than `maxPathsPerPair` tied paths for a pair, memory, or the
-recursion limit). WIPER2 also cannot currently score a network in which an
-edge of weight 1.0 (or within its tie tolerance of 1.0) has a further
-neighbour, a known engine limitation. Rather than failing the whole
+recursion limit). WIPER2 also often fails on networks that contain an edge of
+weight 1.0 (a known engine limitation; whether it fails depends on the
+network and node order). Rather than failing the whole
 request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and guards
 each. When an engine is not computed, **no approximate values are substituted**:
 
@@ -304,7 +309,8 @@ results, treat `wiper1` / `wiper2` as optional; an absent score means "not
 computed", never zero. The explorer follows the same rule: a missing engine
 score is shown as missing (never replaced by the raw weight), and if an engine
 was not computed for the whole network the view switches to the labelled Raw
-metric with a notice.
+metric with a notice, and the trip planner never routes through an edge that
+has no positive value in the selected mode (no default probability).
 
 ### Errors (`400`)
 

@@ -3,8 +3,9 @@
 ## Unreleased (branch `claude/bold-hawking-r4rinn`, pending review)
 
 Scientific-integrity fixes in the SPINNER integration layer. WIPER1, WIPER2
-and WINNER are not modified, and every engine output on valid input is
-bit-identical to 1.145 (see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`).
+and WINNER are not modified. On valid input every engine output is
+bit-identical to 1.145, except where node identifiers were previously mangled
+(e.g. `007` and `7` merged); see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`.
 
 - **Removed client-side score fabrication.** `index.html` replaced
   `window.fetch` so any failed `/api/analyze` call (backend down, `400`, `429`
@@ -15,22 +16,27 @@ bit-identical to 1.145 (see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`).
   showed its raw weight and raw rank labelled as the WIPER1/WIPER2 value, in
   the canvas, details, search and "shown network" export. Missing scores are
   now shown as missing; if an engine was not computed for the network the view
-  switches to the labelled Raw metric with a notice. A failed analysis now
-  clears the previous network instead of leaving its scores on screen.
+  switches to the labelled Raw metric with a notice. The trip planner no
+  longer gives edges without a value a default probability of 1e-6 (which also
+  made zero-weight edges traversable); such edges are not traversable in that
+  mode. A failed analysis now clears the previous network, legends and route
+  instead of leaving its scores on screen.
 - **Input validation instead of coercion.** Non-numeric, missing, NaN/inf and
   out-of-range weights were silently turned into `0` (dropping the edge) or
   clipped; conflicting duplicate pairs silently kept the last weight; a
-  malformed first edge was dropped as a "header"; numeric-looking node IDs were
+  first edge with a number-like weight (`0.9x`) was dropped as a "header"
+  (detected headers are now always reported in `summary.notices`);
+  numeric-looking node IDs were
   rewritten (`007`→`7`, `7157`→`7157.0`). These are now rejected with line
   numbers, or kept verbatim. Self-loops, repeated identical pairs and
   zero-weight edges are reported in `summary.input` / `summary.warnings`.
-- **Accurate engine-failure messages.** Every failure advised users to "break
-  tied edge weights" (i.e. alter their data), and memory/overflow errors in any
-  engine were described as tied-path enumeration problems. Each failure now
-  states its real cause and that no values are substituted. WIPER2 failures
-  caused by weight-1.0 (or near-1.0) edges, which WIPER2 currently cannot
-  score whenever such an edge has a further neighbour, are explained, including
-  when they surface as the path-cap error.
+- **Accurate engine-failure messages.** WIPER1/WIPER2 failure messages
+  advised users to "break tied edge weights" (i.e. alter their data), and
+  memory/overflow errors in any engine were described as tied-path enumeration
+  problems. Each failure now states its real cause and that no values are
+  substituted. WIPER2 failures on networks with weight-1.0 (or near-1.0)
+  edges, a known engine limitation, are explained, including when they surface
+  as the path-cap error.
 - **WIPER2 `comparable` flag** for edges with co-path degree 0 and positive
   path load (the barbell ranking anomaly); scores unchanged.
 - WIPER2 path-load detail now uses the request's `maxPathsPerPair`; the Vercel
