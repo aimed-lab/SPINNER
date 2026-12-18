@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import inspect
 import json
 import math
 import socket
@@ -11,7 +13,6 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
-from io import StringIO
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -35,30 +36,208 @@ def _splitter(first_line: str) -> str:
     return r"\s+"
 
 
+def _split(line: str, sep: str) -> list[str]:
+    """Split one line. Node identifiers are kept as verbatim strings.
+
+    (The previous pandas reader type-inferred node columns, so "007" became
+    "7.0" and "7157" became "7157.0"; distinct identifiers could merge.)
+    Tab and comma lines honour double-quoted fields, as pandas did.
+    """
+    if sep in ("\t", ","):
+        return [f.strip() for f in next(csv.reader([line], delimiter=sep))]
+    return line.split()
+
+
+def _parse_weight(token: str) -> float | None:
+    if "_" in token:  # float() accepts "1_0" == 10.0; treat as malformed
+        return None
+    try:
+        value = float(token)
+    except ValueError:
+        return None
+    return value
+
+
+# A header's weight-column label must not look like a (mistyped) number:
+# "weight" / "combined_score" are headers, "0.9x" / "-" / ".8a" are bad data.
+_NUMERIC_START = tuple("0123456789+-.")
+
+
 def _looks_like_header(fields: list[str]) -> bool:
     if len(fields) < 3:
         return False
-    try:
-        float(fields[2])
-    except ValueError:
-        return True
-    return False
+    if _parse_weight(fields[2]) is not None:
+        return False
+    return not fields[2].startswith(_NUMERIC_START)
+
+
+# How many offending lines to quote in a validation message.
+_MAX_QUOTED = 8
+
+
+class InputValidationError(ValueError):
+    """The edge list cannot be scored without guessing what the user meant."""
+
+
+def _quote(items: list[str]) -> str:
+    shown = "; ".join(items[:_MAX_QUOTED])
+    more = len(items) - _MAX_QUOTED
+    return shown + (f"; and {more} more" if more > 0 else "")
+
+
+def parse_edge_list(text: str) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Validate a pasted edge list and describe exactly what will be scored.
+
+    Returns ``(edge_df, report)``. ``edge_df`` is what the engines receive: it
+    is passed through WIPER's own ``normalize_interactions`` exactly as before,
+    so a valid input reaches WIPER1, WIPER2 and WINNER unchanged.
+
+    Nothing is coerced. Input that previously was silently rewritten is now
+    rejected with the offending line numbers:
+
+    * a missing, non-numeric, NaN or infinite weight (was coerced to 0, which
+      silently removed the edge from every engine);
+    * a weight outside ``[0, 1]`` (was clipped);
+    * the same undirected pair listed with different weights (the last one
+      silently won);
+    * a malformed first line that is not a recognisable header (was silently
+      dropped as if it were a header).
+
+    Structural facts the engines handle by construction are kept, and listed
+    in ``report`` / returned as warnings, never dropped silently: self-loops
+    (no WIPER/WINNER formulation uses them), repeated identical pairs, and
+    zero-weight edges (zero interaction probability: absent from the weighted
+    adjacency every engine builds, so they carry no WIPER/WINNER score).
+    """
+    numbered = [
+        (no, line.strip())
+        for no, line in enumerate(text.splitlines(), start=1)
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    if not numbered:
+        raise InputValidationError("Provide at least one edge with source, target, and weight.")
+    sep = _splitter(numbered[0][1])
+    first = _split(numbered[0][1], sep)
+    header: list[str] | None = None
+    if _looks_like_header(first):
+        header = first
+        numbered = numbered[1:]
+
+    errors: dict[str, list[str]] = {"fields": [], "weight": [], "range": [], "name": []}
+    rows: list[tuple[str, str, float]] = []
+    row_lines: list[int] = []
+    extra_columns = 0
+    for no, line in numbered:
+        fields = _split(line, sep)
+        if len(fields) < 3:
+            errors["fields"].append(f"line {no}: {line!r}")
+            continue
+        if len(fields) > 3:
+            extra_columns += 1
+        a, b, token = fields[0], fields[1], fields[2]
+        if not a or not b:
+            errors["name"].append(f"line {no}: {line!r}")
+            continue
+        weight = _parse_weight(token)
+        if weight is None or not math.isfinite(weight):
+            errors["weight"].append(f"line {no}: weight {token!r}")
+            continue
+        if weight < 0.0 or weight > 1.0:
+            errors["range"].append(f"line {no}: weight {token}")
+            continue
+        rows.append((a, b, weight))
+        row_lines.append(no)
+
+    messages = []
+    if errors["fields"]:
+        messages.append(
+            "Each line needs node1, node2 and weight; these lines have fewer than three fields: "
+            + _quote(errors["fields"])
+        )
+    if errors["name"]:
+        messages.append("Empty node name on " + _quote(errors["name"]))
+    if errors["weight"]:
+        messages.append("Weights must be finite numbers; not a number on " + _quote(errors["weight"]))
+    if errors["range"]:
+        messages.append(
+            "Weights must lie in [0, 1] (they are interaction probabilities); out of range on "
+            + _quote(errors["range"])
+        )
+
+    seen: dict[tuple[str, str], tuple[float, int]] = {}
+    conflicts: list[str] = []
+    repeats: list[str] = []
+    self_loops: list[str] = []
+    for (a, b, weight), no in zip(rows, row_lines):
+        if a == b:
+            self_loops.append(f"{a} (line {no})")
+            continue
+        key = (a, b) if a <= b else (b, a)
+        if key in seen:
+            prev_weight, prev_no = seen[key]
+            if prev_weight != weight:
+                conflicts.append(
+                    f"{key[0]}-{key[1]}: {prev_weight:g} (line {prev_no}) vs {weight:g} (line {no})"
+                )
+            else:
+                repeats.append(f"{key[0]}-{key[1]} (lines {prev_no}, {no})")
+            continue
+        seen[key] = (weight, no)
+    if conflicts:
+        messages.append(
+            "The same interaction is listed with different weights; choose one weight per pair: "
+            + _quote(conflicts)
+        )
+    if messages:
+        raise InputValidationError(" | ".join(messages))
+
+    zero_weight = sorted(f"{a}-{b}" for (a, b), (w, _) in seen.items() if w == 0.0)
+    unit_weight = sorted(f"{a}-{b}" for (a, b), (w, _) in seen.items() if w == 1.0)
+    frame = pd.DataFrame(rows, columns=["node_a", "node_b", "weight"])
+    edge_df = normalize_interactions(frame)
+    report: dict[str, Any] = {
+        "header": header,
+        "dataLines": len(rows),
+        "edges": len(edge_df),
+        "linesWithExtraColumns": extra_columns,
+        "selfLoopsExcluded": self_loops,
+        "repeatedIdenticalPairs": repeats,
+        "zeroWeightEdges": zero_weight,
+        "unitWeightEdges": unit_weight,
+    }
+    return edge_df, report
+
+
+def _input_warnings(report: dict[str, Any]) -> list[str]:
+    out = []
+    if report["selfLoopsExcluded"]:
+        out.append(
+            f"{len(report['selfLoopsExcluded'])} self-loop(s) excluded: WIPER and WINNER are "
+            "defined on interactions between two different nodes. "
+            + _quote(report["selfLoopsExcluded"])
+        )
+    if report["repeatedIdenticalPairs"]:
+        out.append(
+            f"{len(report['repeatedIdenticalPairs'])} interaction(s) listed more than once with "
+            "the same weight were counted once: " + _quote(report["repeatedIdenticalPairs"])
+        )
+    if report["zeroWeightEdges"]:
+        out.append(
+            f"{len(report['zeroWeightEdges'])} edge(s) have weight 0 (zero interaction "
+            "probability). They are not part of the weighted network the engines score, so "
+            "they are listed without WIPER1/WIPER2 scores: " + _quote(report["zeroWeightEdges"])
+        )
+    return out
 
 
 def read_interactions_text(text: str) -> pd.DataFrame:
-    """Read an edge list pasted into the web app."""
-    lines = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    if not lines:
-        raise ValueError("Provide at least one edge with source, target, and weight.")
-    sep = _splitter(lines[0])
-    fields = lines[0].split("\t" if sep == "\t" else "," if sep == "," else None)
-    header = 0 if _looks_like_header(fields) else None
-    frame = pd.read_csv(StringIO("\n".join(lines)), sep=sep, header=header, engine="python")
-    return normalize_interactions(frame)
+    """Read and validate an edge list pasted into the web app.
+
+    Raises :class:`InputValidationError` instead of coercing bad values; see
+    :func:`parse_edge_list`.
+    """
+    edge_df, _ = parse_edge_list(text)
+    return edge_df
 
 
 def _key(a: str, b: str) -> str:
@@ -103,15 +282,14 @@ def _result_map(result: WiperResult) -> dict[str, dict[str, Any]]:
     return out
 
 
-def _pathflow_debug(edge_df: pd.DataFrame) -> dict[str, dict[str, Any]]:
+def _pathflow_debug(edge_df: pd.DataFrame, *, max_paths_per_pair: int) -> dict[str, dict[str, Any]]:
+    """Per-edge path load, computed with the same path cap as the WIPER2 run."""
     nodes, adj = build_wiper_adjacency(edge_df)
-    matrices = path_usage_matrix(adj, nodes=nodes)
+    matrices = path_usage_matrix(adj, nodes=nodes, max_paths_per_pair=max_paths_per_pair)
     out: dict[str, dict[str, Any]] = {}
-    degree = np.asarray(matrices.edge_graph.getnnz(axis=1), dtype=np.int64)
     for idx, (a, b) in enumerate(zip(matrices.edges.node_a, matrices.edges.node_b)):
         out[_key(a, b)] = {
             "pathLoad": _clean(matrices.path_load[idx]),
-            "coPathDegree": int(degree[idx]),
             "pairCount": int(matrices.pair_count),
         }
     return out
@@ -157,21 +335,123 @@ def _winner_node_scores(
     ]
 
 
-# WIPER2's shortest-path enumeration can blow up on dense / heavily
-# tied-weight graphs in more than one way: the per-pair cap raises
-# RuntimeError, but the combinatorics can also explode an intermediate
-# array first and surface as a (numpy) MemoryError or an OverflowError on
-# the array shape. All three mean "this graph is too dense for WIPER2" —
-# we treat them identically and degrade gracefully.
-_WIPER2_OVERFLOW = (RuntimeError, MemoryError, OverflowError)
+# Failures the path-based engines can raise on hard inputs. Each is reported
+# for what it is; no engine result is ever replaced by an approximation.
+_ENGINE_FAILURES = (RuntimeError, MemoryError, OverflowError)
+
+# Exact message WIPER raises when a node pair has more tied shortest paths
+# than ``max_paths_per_pair`` (wiper.pathflow._enumerate_paths).
+_PATH_CAP_MESSAGE = "too many tied shortest paths"
+
+_NOT_SUBSTITUTED = "No approximate values are substituted."
 
 
-def _describe_overflow(exc: Exception) -> str:
+def _describe_failure(
+    engine: str,
+    exc: BaseException,
+    *,
+    max_paths_per_pair: int,
+    unit_weight_edges: int,
+) -> str:
+    """Say precisely why ``engine`` produced no result."""
     if isinstance(exc, MemoryError):
-        return "ran out of memory enumerating tied shortest paths"
-    if isinstance(exc, OverflowError):
-        return "too many tied shortest paths to enumerate"
-    return str(exc)
+        reason = "ran out of memory"
+    elif isinstance(exc, RecursionError):
+        reason = "exceeded the recursion limit while enumerating tied shortest paths"
+        if engine == "WIPER2" and unit_weight_edges:
+            reason += (
+                f". The network has {unit_weight_edges} edge(s) with weight 1.0; their path "
+                "cost -log(1.0) is below WIPER2's tie tolerance, which lets the shortest-path "
+                "search record cyclic tied predecessors. This is a known WIPER2 engine "
+                "limitation pending maintainer review (see docs/SCIENTIFIC_INTEGRITY_REPORT.md)"
+            )
+    elif isinstance(exc, RuntimeError) and str(exc) == _PATH_CAP_MESSAGE:
+        reason = (
+            f"at least one node pair has more than max_paths_per_pair={max_paths_per_pair} "
+            "tied shortest paths"
+        )
+    else:
+        reason = f"{type(exc).__name__}: {exc}"
+    return f"{engine} not computed — {reason}. {_NOT_SUBSTITUTED}"
+
+
+def _engine_defaults(func: Any) -> dict[str, Any]:
+    return {
+        name: param.default
+        for name, param in inspect.signature(func).parameters.items()
+        if param.default is not inspect.Parameter.empty
+    }
+
+
+def _package_version(dist: str) -> str | None:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version(dist)
+    except PackageNotFoundError:
+        return None
+
+
+def _provenance(
+    *, iterations: int, include_novel: bool, device: str, max_paths_per_pair: int
+) -> dict[str, Any]:
+    """Exact engine versions and parameters used, for reproducibility.
+
+    Engine defaults are read from the installed engine signatures rather than
+    restated here, so the record cannot drift from the code that ran.
+    """
+    import winner.pipeline as winner_pipeline
+    import wiper.pipeline as wiper_pipeline
+
+    w1 = _engine_defaults(wiper_pipeline.run_wiper1)
+    w2 = _engine_defaults(wiper_pipeline.run_wiper2)
+    wn = _engine_defaults(winner_pipeline.run_winner)
+    return {
+        "versions": {
+            "spinner": _package_version("spinner-net"),
+            "wiper": _package_version("wiper-net"),
+            "winner": _package_version("winner-net"),
+        },
+        "wiper1": {
+            "function": "wiper.pipeline.run_wiper1",
+            "sigma": w1["sigma"],
+            "iterations": iterations,
+            "includeNovel": include_novel,
+            "maxHops": w1["max_hops"],
+            "confidenceCutoff": w1["confidence_cutoff"],
+            "device": device,
+        },
+        "wiper2": {
+            "function": "wiper.pipeline.run_wiper2",
+            "sigma": w2["sigma"],
+            "iterations": iterations,
+            "pairWeight": w2["pair_weight"],
+            "shareMode": w2["share_mode"],
+            "initialScore": w2["initial_score"],
+            "tieTolerance": w2["tie_tolerance"],
+            "maxPathsPerPair": max_paths_per_pair,
+            "device": device,
+        },
+        "winner": {
+            "function": "winner.pipeline.run_winner",
+            "sigma": 0.85,
+            "maxIter": iterations,
+            # WINNER (MATLAB parity) performs max_iter - 1 propagation steps.
+            "propagationSteps": max(0, iterations - 1),
+            "allNodesSeeded": True,
+            "displayedScore": "final WINNER score / median positive final score",
+            "engineSigmaDefault": wn["sigma"],
+        },
+    }
+
+
+_COPATH_NOTE = (
+    "co-path degree 0: this edge shares no shortest path with any other edge, so "
+    "WIPER2 starts it from its path load instead of the WINNER wdeg^2/deg score used "
+    "for connected edges, and restart propagation leaves that value unchanged. Its "
+    "WIPER2 score is not on the same scale as other edges' scores; compare its rank "
+    "with caution."
+)
 
 
 def analyze_edges_text(
@@ -182,34 +462,43 @@ def analyze_edges_text(
     device: str = "cpu",
     max_paths_per_pair: int = 1024,
 ) -> dict[str, Any]:
-    """Score a pasted edge list with WIPER1 and WIPER2.
+    """Score a pasted edge list with WIPER1, WIPER2 and WINNER.
 
-    Dense or heavily tied-weight graphs can overwhelm WIPER2's path
-    enumeration — via the per-pair cap (``RuntimeError``) or by exploding an
-    intermediate array (``MemoryError`` / ``OverflowError``). When that
-    happens we still return a usable response — raw edges + WIPER1 + WINNER
-    node scores — with ``summary.warnings`` describing what was skipped so
-    the frontend can surface it.
+    Input is validated first (:func:`parse_edge_list`); invalid input raises
+    :class:`InputValidationError` rather than being coerced.
+
+    Each engine is run unmodified with the parameters recorded in
+    ``summary.provenance``. If an engine fails (e.g. too many tied shortest
+    paths, memory) its results are omitted, never approximated, and
+    ``summary.warnings`` states the actual cause. Scores are passed through
+    exactly as the engines return them; SPINNER only adds annotations (such as
+    WIPER2's co-path-degree-0 flag), never adjusts values.
     """
-    edge_df = read_interactions_text(text)
+    edge_df, input_report = parse_edge_list(text)
     if edge_df.empty:
-        raise ValueError("No valid non-self edges were found.")
+        raise InputValidationError("No valid non-self edges were found.")
 
-    warnings: list[str] = []
+    warnings: list[str] = _input_warnings(input_report)
+    unit_weight_edges = len(input_report["unitWeightEdges"])
 
-    # WIPER1, WIPER2, and WINNER are each scored independently and guarded:
-    # dense / tied-weight graphs can overflow any of the path-based engines,
-    # but raw edges plus whichever scores succeed should always come back so
-    # the explorer renders something rather than 500-ing the whole request.
+    def failed(engine: str, exc: BaseException) -> None:
+        warnings.append(
+            _describe_failure(
+                engine,
+                exc,
+                max_paths_per_pair=max_paths_per_pair,
+                unit_weight_edges=unit_weight_edges,
+            )
+        )
+
+    # Each engine is scored independently; one engine failing never blocks the
+    # others, and its absence is reported via *Available flags and warnings.
     map1: dict[str, dict[str, Any]] = {}
     try:
         wiper1 = run_wiper1(edge_df, iterations=iterations, include_novel=include_novel, device=device)
         map1 = _result_map(wiper1)
-    except _WIPER2_OVERFLOW as exc:
-        warnings.append(
-            f"WIPER1 skipped — {_describe_overflow(exc)}. Raw + WINNER results are "
-            "still shown. Try a sparser subnetwork or break tied edge weights."
-        )
+    except _ENGINE_FAILURES as exc:
+        failed("WIPER1", exc)
 
     map2: dict[str, dict[str, Any]] = {}
     path_debug: dict[str, dict[str, Any]] = {}
@@ -221,23 +510,42 @@ def analyze_edges_text(
             max_paths_per_pair=max_paths_per_pair,
         )
         map2 = _result_map(wiper2)
-    except _WIPER2_OVERFLOW as exc:
-        warnings.append(
-            f"WIPER2 skipped — {_describe_overflow(exc)}. Raw + WIPER1 + WINNER "
-            "results are still shown. Try a sparser subnetwork or break tied edge weights."
-        )
+    except _ENGINE_FAILURES as exc:
+        failed("WIPER2", exc)
 
     if map2:
         try:
-            path_debug = _pathflow_debug(edge_df)
-        except _WIPER2_OVERFLOW as exc:
-            warnings.append(f"Path-load detail skipped — {_describe_overflow(exc)}.")
+            path_debug = _pathflow_debug(edge_df, max_paths_per_pair=max_paths_per_pair)
+        except _ENGINE_FAILURES as exc:
+            failed("WIPER2 path-load detail", exc)
+        not_comparable = 0
+        for m2 in map2.values():
+            # WIPER2's "Degree" is the edge's degree in the co-path graph WP @ WP.T.
+            m2["coPathDegree"] = m2["degree"]
+            m2["copathIsolated"] = m2["degree"] == 0
+            # For a co-path-isolated edge WIPER2's initial score W[0] is its path
+            # load. If that is 0 the edge carries no shortest-path flow and scores
+            # 0, consistently. If it is positive, the score is on a different
+            # scale from connected edges (see _COPATH_NOTE).
+            m2["comparable"] = not (m2["copathIsolated"] and (m2["w0"] or 0) > 0)
+            if not m2["comparable"]:
+                m2["note"] = _COPATH_NOTE
+                not_comparable += 1
+        if not_comparable:
+            warnings.append(
+                f"WIPER2: {not_comparable} of {len(map2)} edges carry shortest-path flow but "
+                "share no shortest path with any other edge (co-path degree 0). Their WIPER2 "
+                "scores are reported unmodified, but they keep their path load as score while "
+                "the other edges start from the WINNER wdeg^2/deg score, so their WIPER2 ranks "
+                "are not directly comparable with other edges'. These edges are marked "
+                "comparable=false."
+            )
 
     node_scores: list[dict[str, Any]] = []
     try:
         node_scores = _winner_node_scores(edge_df, iterations=iterations)
-    except _WIPER2_OVERFLOW as exc:
-        warnings.append(f"WINNER node scores skipped — {_describe_overflow(exc)}.")
+    except _ENGINE_FAILURES as exc:
+        failed("WINNER", exc)
     raw_rank = edge_df["weight"].rank(method="min", ascending=False).astype(int).to_numpy()
     raw: dict[str, dict[str, Any]] = {}
     nodes: set[str] = set()
@@ -280,6 +588,13 @@ def analyze_edges_text(
         "wiper1Available": bool(map1),
         "wiper2Available": bool(map2),
         "winnerAvailable": bool(node_scores),
+        "input": input_report,
+        "provenance": _provenance(
+            iterations=iterations,
+            include_novel=include_novel,
+            device=device,
+            max_paths_per_pair=max_paths_per_pair,
+        ),
     }
     if warnings:
         summary["warnings"] = warnings

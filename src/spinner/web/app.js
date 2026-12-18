@@ -283,6 +283,7 @@ function edgeTooltip(edge) {
       ${wiperWeightLine("WIPER2", edge.wiper2)}
       <div class="tipLine"><span>WIPER2 UFC</span><strong>${fmt(edge.wiper2 && edge.wiper2.ufc0)} -> ${fmt(edge.wiper2 && edge.wiper2.score)}</strong></div>
       <div class="tipLine"><span>Path load</span><strong>${fmt(edge.wiper2 && edge.wiper2.pathLoad)}</strong></div>
+      ${edge.wiper2 && edge.wiper2.comparable === false ? `<div class="tipLine"><span>WIPER2 caution</span><strong>co-path degree 0</strong></div>` : ""}
     </div>`;
 }
 
@@ -802,7 +803,8 @@ function edgeReason(edge) {
     return `edge-neighborhood degree ${edge.wiper1.degree}; ${ext}`;
   }
   if (!edge.wiper2) return "no WIPER2 score";
-  return `path load ${fmt(edge.wiper2.pathLoad)}; co-path degree ${edge.wiper2.coPathDegree || 0}`;
+  const caution = edge.wiper2.comparable === false ? " (score not comparable: shares no shortest path with another edge)" : "";
+  return `path load ${fmt(edge.wiper2.pathLoad)}; co-path degree ${edge.wiper2.coPathDegree || 0}${caution}`;
 }
 
 function drawNetwork() {
@@ -1205,6 +1207,7 @@ function renderSelected() {
     ["WIPER2 UFC", fmt(edge.wiper2 && edge.wiper2.score)],
     ["WIPER2 W", fmt(edge.wiper2 && edge.wiper2.weight)],
     ["Path load", fmt(edge.wiper2 && edge.wiper2.pathLoad)],
+    ...(edge.wiper2 && edge.wiper2.comparable === false ? [["WIPER2 caution", edge.wiper2.note || "co-path degree 0"]] : []),
     [`${edge.source} WINNER`, source ? `${fmt(source.winner)} (#${source.rank})` : "-"],
     [`${edge.target} WINNER`, target ? `${fmt(target.winner)} (#${target.rank})` : "-"],
     ["Shown", shown],

@@ -21,7 +21,16 @@ deep-link or API call is stateless.
 
 A tab-, comma-, or whitespace-delimited list. Columns: `node1`, `node2`,
 `weight`, where weight is a probability-like score in `[0, 1]`. A header row is
-optional and auto-detected. Lines starting with `#` are ignored.
+optional and auto-detected. Lines starting with `#` are ignored. Node
+identifiers are kept verbatim (`007` stays `007`); extra columns are ignored.
+
+Input is validated, never coerced. The request is rejected with `400` and the
+offending line numbers if any line has fewer than three fields, a weight that
+is not a finite number, a weight outside `[0, 1]`, or if the same pair is
+listed twice with different weights. Self-loops, repeated identical pairs and
+zero-weight edges are accepted and reported in `summary.input` and
+`summary.warnings` (zero-weight edges carry no WIPER/WINNER score because the
+engines' weighted adjacency excludes them).
 
 ```tsv
 node1	node2	weight
@@ -238,21 +247,31 @@ Notes:
   (see graceful degradation below). `rawWeight` / `rawRank` are always present.
 - `score` is the final UFC; `weight` is the final probabilistic W. `ufc0` /
   `w0` are the initial values; `rank` is the competition rank.
-- `wiper2` adds path-flow fields: `pathLoad`, `coPathDegree`, `pairCount`.
+- `wiper2` adds path-flow fields: `pathLoad`, `coPathDegree`, `pairCount`,
+  `copathIsolated` and `comparable`. `comparable: false` (with a `note`) marks
+  an edge that carries shortest-path flow but shares no shortest path with any
+  other edge: WIPER2 keeps its path load as its score while other edges start
+  from the WINNER `wdeg²/deg` score, so its WIPER2 rank is not directly
+  comparable. Scores are always reported exactly as the engine returns them.
+- `summary.input` describes what was read (header, self-loops excluded,
+  repeated pairs, zero-weight and weight-1.0 edges).
+- `summary.provenance` records the engine versions and every parameter used
+  (σ, iterations, tie tolerance, path cap, …) so results can be reproduced.
 
 ### Graceful degradation on dense graphs
 
 Dense or heavily tied-weight graphs can overwhelm WIPER's shortest-path
-enumeration (surfacing as a `RuntimeError`, or a numpy `MemoryError` /
-`OverflowError` from an exploded intermediate array). Rather than failing the
-whole request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and
-guards each. When an engine is skipped:
+enumeration (more than `maxPathsPerPair` tied paths for a pair, memory, or the
+recursion limit; WIPER2 also cannot currently score networks whose weight-1.0
+edges form cycles, a known engine limitation). Rather than failing the whole
+request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and guards
+each. When an engine is not computed, **no approximate values are substituted**:
 
 - the request still returns `200` with raw edges plus whatever scored;
 - the skipped engine's per-edge object is `null`;
 - `summary.wiper1Available` / `wiper2Available` / `winnerAvailable` flag what
   ran;
-- `summary.warnings` (array of strings) explains what was skipped and why.
+- `summary.warnings` (array of strings) states the actual cause.
 
 ```jsonc
 {
@@ -261,22 +280,26 @@ guards each. When an engine is skipped:
     "wiper2Available": false,
     "winnerAvailable": true,
     "warnings": [
-      "WIPER1 skipped — ran out of memory enumerating tied shortest paths. …",
-      "WIPER2 skipped — ran out of memory enumerating tied shortest paths. …"
+      "WIPER1 not computed — ran out of memory. No approximate values are substituted.",
+      "WIPER2 not computed — at least one node pair has more than max_paths_per_pair=1024 tied shortest paths. No approximate values are substituted."
     ]
   }
 }
 ```
 
-To reduce the chance of skipping, send a sparser subnetwork, break tied edge
-weights, or lower `maxPathsPerPair`. When consuming results, treat `wiper1` /
-`wiper2` as optional and fall back to `rawWeight` (the explorer UI does this
-automatically).
+If WIPER2 hits the tied-path cap, a higher `maxPathsPerPair` lets it enumerate
+more paths (at more cost), or score a smaller subnetwork. Do not alter edge
+weights to break ties: that changes the network being analysed. When consuming
+results, treat `wiper1` / `wiper2` as optional; an absent score means "not
+computed", never zero.
 
 ### Errors (`400`)
 
-Invalid input (empty edge list, unparseable body) returns `400` with
-`{ "error": "<message>" }`. A skipped engine on a valid graph is **not** an
+Invalid input (empty edge list, unparseable body, or any validation failure
+listed under *Edge-list format*) returns `400` with `{ "error": "<message>" }`
+naming the offending lines. The explorer shows that error; it never renders
+locally invented scores (a former client-side fallback that did so on any
+non-`200` response has been removed). A skipped engine on a valid graph is **not** an
 error — that path returns `200` with warnings as above.
 
 ---

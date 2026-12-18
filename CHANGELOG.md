@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased (branch `claude/bold-hawking-r4rinn`, pending review)
+
+Scientific-integrity fixes in the SPINNER integration layer. WIPER1, WIPER2
+and WINNER are not modified, and every engine output on valid input is
+bit-identical to 1.145 (see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`).
+
+- **Removed client-side score fabrication.** `index.html` replaced
+  `window.fetch` so any failed `/api/analyze` call (backend down, `400`, `429`
+  rate limit, `5xx`) returned `200` with invented WIPER1/WIPER2/WINNER values.
+  The explorer now shows the real error.
+- **Input validation instead of coercion.** Non-numeric, missing, NaN/inf and
+  out-of-range weights were silently turned into `0` (dropping the edge) or
+  clipped; conflicting duplicate pairs silently kept the last weight; a
+  malformed first line was dropped as a "header"; numeric-looking node IDs were
+  rewritten (`007`→`7`, `7157`→`7157.0`). These are now rejected with line
+  numbers, or kept verbatim. Self-loops, repeated identical pairs and
+  zero-weight edges are reported in `summary.input` / `summary.warnings`.
+- **Accurate engine-failure messages.** A `RecursionError` (e.g. WIPER2 on
+  networks with weight-1.0 cycles) was reported as "too many tied shortest
+  paths" with advice to "break tied edge weights". Each failure now states its
+  real cause, says that no values are substituted, and never advises altering
+  data.
+- **WIPER2 `comparable` flag** for edges with co-path degree 0 and positive
+  path load (the barbell ranking anomaly); scores unchanged.
+- WIPER2 path-load detail now uses the request's `maxPathsPerPair`; the Vercel
+  function forwards `maxPathsPerPair` like the local server.
+- `summary.provenance` records engine versions and parameters.
+- Validation harness in `validation/` (synthetic panel, before/after
+  comparison, reproduction scripts) and `tests/test_scientific_integrity.py`.
+
 ## 1.145 - 2026-12-01
 
 Developer keys can also live in one variable per partner.
