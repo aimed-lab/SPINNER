@@ -10,18 +10,27 @@ bit-identical to 1.145 (see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`).
   `window.fetch` so any failed `/api/analyze` call (backend down, `400`, `429`
   rate limit, `5xx`) returned `200` with invented WIPER1/WIPER2/WINNER values.
   The explorer now shows the real error.
+- **No raw weights under engine labels.** When an edge had no WIPER score
+  (engine not computed, zero-weight edge, WIPER1-only novel edge), the UI
+  showed its raw weight and raw rank labelled as the WIPER1/WIPER2 value, in
+  the canvas, details, search and "shown network" export. Missing scores are
+  now shown as missing; if an engine was not computed for the network the view
+  switches to the labelled Raw metric with a notice. A failed analysis now
+  clears the previous network instead of leaving its scores on screen.
 - **Input validation instead of coercion.** Non-numeric, missing, NaN/inf and
   out-of-range weights were silently turned into `0` (dropping the edge) or
   clipped; conflicting duplicate pairs silently kept the last weight; a
-  malformed first line was dropped as a "header"; numeric-looking node IDs were
+  malformed first edge was dropped as a "header"; numeric-looking node IDs were
   rewritten (`007`→`7`, `7157`→`7157.0`). These are now rejected with line
   numbers, or kept verbatim. Self-loops, repeated identical pairs and
   zero-weight edges are reported in `summary.input` / `summary.warnings`.
-- **Accurate engine-failure messages.** A `RecursionError` (e.g. WIPER2 on
-  networks with weight-1.0 cycles) was reported as "too many tied shortest
-  paths" with advice to "break tied edge weights". Each failure now states its
-  real cause, says that no values are substituted, and never advises altering
-  data.
+- **Accurate engine-failure messages.** Every failure advised users to "break
+  tied edge weights" (i.e. alter their data), and memory/overflow errors in any
+  engine were described as tied-path enumeration problems. Each failure now
+  states its real cause and that no values are substituted. WIPER2 failures
+  caused by weight-1.0 (or near-1.0) edges, which WIPER2 currently cannot
+  score whenever such an edge has a further neighbour, are explained, including
+  when they surface as the path-cap error.
 - **WIPER2 `comparable` flag** for edges with co-path degree 0 and positive
   path load (the barbell ranking anomaly); scores unchanged.
 - WIPER2 path-load detail now uses the request's `maxPathsPerPair`; the Vercel

@@ -61,7 +61,7 @@ force-directed and organic alternatives in the browser.
 - Export to TSV (shown network, edge table, node table), SVG visualization, Geneterrain, Notion (.md), Word-ready (.doc), and Excel-readable (.xls).
 
 ### Scientific integrity
-- Every score shown comes from the real WIPER1 / WIPER2 / WINNER engines, passed through unmodified. If the backend is unreachable or rejects a request, the explorer shows the error; it never invents scores.
+- Every score shown comes from the real WIPER1 / WIPER2 / WINNER engines, passed through unmodified. A missing score is shown as missing, never replaced by the raw weight. If the backend is unreachable or rejects a request, the explorer shows the error and clears old results; it never invents scores.
 - Edge lists are validated, not coerced: non-numeric or out-of-range weights, missing columns and conflicting duplicate pairs are rejected with line numbers. Node IDs are kept verbatim.
 - Engine failures are reported with their real cause and nothing is substituted. Each response records engine versions and parameters (`summary.provenance`).
 - WIPER2 edges that carry path flow but share no shortest path with another edge are flagged `comparable: false`. See [`docs/SCIENTIFIC_INTEGRITY_REPORT.md`](docs/SCIENTIFIC_INTEGRITY_REPORT.md).

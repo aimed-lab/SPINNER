@@ -21,16 +21,21 @@ deep-link or API call is stateless.
 
 A tab-, comma-, or whitespace-delimited list. Columns: `node1`, `node2`,
 `weight`, where weight is a probability-like score in `[0, 1]`. A header row is
-optional and auto-detected. Lines starting with `#` are ignored. Node
-identifiers are kept verbatim (`007` stays `007`); extra columns are ignored.
+optional: the first line is a header only if its weight field is not a number
+or a missing-value marker (`NA`, `null`, …) and neither of its two node fields
+appears later in the file. Lines starting with `#` and a leading UTF-8 BOM are
+ignored. Node identifiers are kept verbatim (`007` stays `007`); extra columns
+are ignored.
 
 Input is validated, never coerced. The request is rejected with `400` and the
 offending line numbers if any line has fewer than three fields, a weight that
 is not a finite number, a weight outside `[0, 1]`, or if the same pair is
 listed twice with different weights. Self-loops, repeated identical pairs and
 zero-weight edges are accepted and reported in `summary.input` and
-`summary.warnings` (zero-weight edges carry no WIPER/WINNER score because the
-engines' weighted adjacency excludes them).
+`summary.warnings`. Zero-weight edges are absent from the weighted adjacency
+every engine builds, so they have no WIPER2 score and are not WIPER1 input
+edges; with `includeNovel`, WIPER1 may still propose such a pair as an
+inferred edge (`extended: true`).
 
 ```tsv
 node1	node2	weight
@@ -253,8 +258,10 @@ Notes:
   other edge: WIPER2 keeps its path load as its score while other edges start
   from the WINNER `wdeg²/deg` score, so its WIPER2 rank is not directly
   comparable. Scores are always reported exactly as the engine returns them.
-- `summary.input` describes what was read (header, self-loops excluded,
-  repeated pairs, zero-weight and weight-1.0 edges).
+- `summary.input` describes what was read: `header`, and `{count, items}`
+  listings (at most 50 items each) of `selfLoopsExcluded`,
+  `repeatedIdenticalPairs`, `zeroWeightEdges` and `nearUnitWeightEdges`
+  (weight within WIPER2's tie tolerance of 1.0).
 - `summary.provenance` records the engine versions and every parameter used
   (σ, iterations, tie tolerance, path cap, …) so results can be reproduced.
 
@@ -262,8 +269,9 @@ Notes:
 
 Dense or heavily tied-weight graphs can overwhelm WIPER's shortest-path
 enumeration (more than `maxPathsPerPair` tied paths for a pair, memory, or the
-recursion limit; WIPER2 also cannot currently score networks whose weight-1.0
-edges form cycles, a known engine limitation). Rather than failing the whole
+recursion limit). WIPER2 also cannot currently score a network in which an
+edge of weight 1.0 (or within its tie tolerance of 1.0) has a further
+neighbour, a known engine limitation. Rather than failing the whole
 request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and guards
 each. When an engine is not computed, **no approximate values are substituted**:
 
@@ -287,11 +295,16 @@ each. When an engine is not computed, **no approximate values are substituted**:
 }
 ```
 
-If WIPER2 hits the tied-path cap, a higher `maxPathsPerPair` lets it enumerate
-more paths (at more cost), or score a smaller subnetwork. Do not alter edge
+If WIPER2 hits the tied-path cap on a network without near-1.0 weights, a
+higher `maxPathsPerPair` lets it enumerate more paths (at more cost); with
+near-1.0 weights the warning says that raising the cap will not help. (The
+explorer UI always uses the default cap of 1024.) Do not alter edge
 weights to break ties: that changes the network being analysed. When consuming
 results, treat `wiper1` / `wiper2` as optional; an absent score means "not
-computed", never zero.
+computed", never zero. The explorer follows the same rule: a missing engine
+score is shown as missing (never replaced by the raw weight), and if an engine
+was not computed for the whole network the view switches to the labelled Raw
+metric with a notice.
 
 ### Errors (`400`)
 

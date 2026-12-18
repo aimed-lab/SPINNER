@@ -1,4 +1,6 @@
-// Usage: node browser_repro.js <web_dir>
+// Check that the explorer never shows fabricated scores when /api/analyze fails.
+// Usage: NODE_PATH=$(npm root -g) node validation/browser_fabrication_check.js <web_dir>
+// (Playwright + Chromium required). Simulates 429, 400 and an unreachable backend.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const dir = process.argv[2];

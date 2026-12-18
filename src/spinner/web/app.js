@@ -315,21 +315,47 @@ function edgeScoreObject(edge, metric = state.metric) {
   return null;
 }
 
+// Returns the selected engine's value, or null when that engine produced no
+// score for this edge. Never substitutes another quantity (e.g. the raw
+// weight) under an engine's label: a missing score stays missing.
 function edgeValue(edge, metric = state.metric) {
   if (metric === "raw") return edge.rawWeight;
   const scores = edgeScoreObject(edge, metric);
-  // When the selected WIPER metric is unavailable (e.g. the backend skipped
-  // WIPER1/WIPER2 on a dense graph), fall back to raw weight so edges still
-  // render and filter instead of vanishing from the canvas.
-  if (!scores) return edge.rawWeight;
+  if (!scores) return null;
   const value = state.edgeMeasure === "weight" ? scores.weight : scores.score;
-  return value === null || value === undefined ? edge.rawWeight : value;
+  return value === undefined ? null : value;
 }
 
 function edgeRank(edge, metric) {
   if (metric === "raw") return edge.rawRank;
-  if (metric === "wiper1") return (edge.wiper1 && edge.wiper1.rank) || edge.rawRank;
-  return (edge.wiper2 && edge.wiper2.rank) || edge.rawRank;
+  const scores = edgeScoreObject(edge, metric);
+  return scores && scores.rank ? scores.rank : null;
+}
+
+// Clear every rendered result so a failed analysis never leaves the previous
+// network's scores on screen next to the new input.
+function clearResults() {
+  state.data = null;
+  state.selected = null;
+  state.selectedKind = null;
+  state.plannedRoute = null;
+  if (els.svg) els.svg.replaceChildren();
+  if (els.rows) els.rows.replaceChildren();
+  if (els.nodeRows) els.nodeRows.replaceChildren();
+  if (els.selected) els.selected.replaceChildren();
+  document.body.classList.remove("hasNetwork");
+}
+
+// If the selected edge engine was not computed for this network, show the
+// raw weights under their own "Raw" label instead of an empty canvas.
+function ensureMetricAvailable(summary) {
+  const missing =
+    (state.metric === "wiper1" && summary && summary.wiper1Available === false) ||
+    (state.metric === "wiper2" && summary && summary.wiper2Available === false);
+  if (!missing) return;
+  const engine = state.metric === "wiper1" ? "WIPER1" : "WIPER2";
+  setSegment("metricSegments", "metric", "raw", "data-metric");
+  addChatMessage("agent", `${engine} was not computed for this network (see warnings), so the view switched to Raw weights. No ${engine} values are shown.`);
 }
 
 function nodeValue(node) {
@@ -1644,16 +1670,19 @@ async function analyze() {
     });
     result = await response.json();
   } catch (err) {
+    clearResults();
     els.summary.textContent = `Analysis failed: ${err && err.message ? err.message : err}`;
     els.summary.className = "error";
     return;
   }
   if (!response.ok) {
+    clearResults();
     els.summary.textContent = result.error || "Analysis failed";
     els.summary.className = "error";
     return;
   }
   state.data = result;
+  ensureMetricAvailable(result.summary);
   state.positions = new Map();
   state.layoutSignature = "";
   state.plannedRoute = null;

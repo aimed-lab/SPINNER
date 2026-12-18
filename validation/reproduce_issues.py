@@ -83,17 +83,19 @@ for label, fn, kw in [("WIPER1", run_wiper1, dict(include_novel=False, n_jobs=1)
 # --- 5. p-value branch inconsistency
 show("P0-E  WIPER p-values: low-scoring edges flagged significant?")
 from wiper.stats import ranking_pvalues, significance_symbols
-x = np.r_[np.linspace(-1, 1, 40), [-6.0, 6.0]]
-pv = ranking_pvalues(x)
-print(f"  normal branch: logUFC=-6 -> p={pv[-2]:.2e} sig={significance_symbols(pv)[-2]};  logUFC=+6 -> p={pv[-1]:.2e}")
-x2 = np.r_[np.zeros(30), np.linspace(0.1, 3, 10), [-6.0]]
-pv2 = ranking_pvalues(x2)
-print(f"  empirical branch: logUFC=-6 -> p={pv2[-1]:.3f}")
+x = np.random.default_rng(0).normal(0, 1, 500)  # mode ~ median -> fitted-normal branch
+pv = ranking_pvalues(x); sig = significance_symbols(pv)
+print(f"  normal branch: below-median values flagged significant: {int((sig[x < 0] != '-').sum())} of {int((x < 0).sum())}; "
+      f"lowest value p={pv[np.argmin(x)]:.2e}, highest value p={pv[np.argmax(x)]:.2e}")
+x2 = np.r_[np.zeros(30), np.linspace(0.1, 3, 10), [-6.0]]  # mode != median -> empirical branch
+print(f"  empirical branch: lowest value p={ranking_pvalues(x2)[-1]:.3f}")
 p = analyze_edges_text(txt4, iterations=80)
 for eng in ("wiper1", "wiper2"):
     bottom = [e for e in p["edges"] if e[eng] and e[eng]["significance"] in ("*", "**") and e[eng]["logScore"] is not None and e[eng]["logScore"] < 0]
     print(f"  {eng} on BA-60: edges BELOW median flagged significant: {len(bottom)}")
 
 # --- 6. exception attribution
-show("P0-F  Exception attribution (RecursionError reported as 'too many tied paths')")
-print("  RecursionError is subclass of RuntimeError:", issubclass(RecursionError, RuntimeError))
+show("P1-F  Engine-failure messages (advice to alter data; tree path with one weight-1.0 edge)")
+for name, txt in {"tree path with one 1.0 edge": "A B 0.9\nB C 1.0\nC D 0.8"}.items():
+    p = analyze_edges_text(txt, iterations=10)
+    print(f"  {name}: wiper2Available={p['summary']['wiper2Available']} warnings={p['summary'].get('warnings')}")

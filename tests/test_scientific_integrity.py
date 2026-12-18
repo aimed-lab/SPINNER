@@ -10,7 +10,9 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
-import os
+import re
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -45,9 +47,47 @@ def _edge(payload, a, b):
 @pytest.mark.parametrize("name", ["index.html", "app.js"])
 def test_frontend_has_no_client_side_score_synthesis(name):
     source = (ROOT / "src" / "spinner" / "web" / name).read_text(encoding="utf-8")
-    assert "window.fetch =" not in source
-    assert "localAnalyze(" not in source
-    assert "synthesized WIPER" not in source
+    # No reassignment of fetch in any spelling (window.fetch=, globalThis.fetch =, ...).
+    assert not re.search(r"\bfetch\s*=(?!=)", source)
+    assert "localAnalyze" not in source
+
+
+WEB_JS = ROOT / "src" / "spinner" / "web" / "app.js"
+
+
+def _js_function(source: str, name: str) -> str:
+    start = source.index(f"function {name}(")
+    depth, i = 0, source.index("{", start)
+    while True:
+        depth += {"{": 1, "}": -1}.get(source[i], 0)
+        i += 1
+        if depth == 0:
+            return source[start:i]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_frontend_never_shows_raw_weight_under_an_engine_label():
+    # With WIPER2 missing for an edge, the WIPER2 value and rank must be null,
+    # not the raw weight / raw rank (the old edgeValue/edgeRank fallback).
+    src = WEB_JS.read_text(encoding="utf-8")
+    script = "\n".join(_js_function(src, n) for n in ("edgeScoreObject", "edgeValue", "edgeRank")) + """
+const state = { metric: "wiper2", edgeMeasure: "weight" };
+const missing = { rawWeight: 0.7, rawRank: 3, wiper1: { weight: 0.5, score: 1.2, rank: 2 }, wiper2: null };
+const present = { rawWeight: 0.7, rawRank: 3, wiper1: null, wiper2: { weight: 0.4, score: 2.5, rank: 1 } };
+console.log(JSON.stringify([
+  edgeValue(missing), edgeRank(missing, "wiper2"), edgeValue(present), edgeRank(present, "wiper2"),
+  edgeValue(missing, "raw"), edgeRank(missing, "raw"), edgeValue(present, "wiper1"), edgeRank(present, "wiper1"),
+]));
+"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [None, None, 0.4, 1, 0.7, 3, None, None]
+
+
+def test_failed_analysis_clears_previous_results():
+    src = WEB_JS.read_text(encoding="utf-8")
+    analyze = _js_function(src, "analyze")
+    assert analyze.count("clearResults();") == 2  # network error and non-OK response
+    assert "ensureMetricAvailable(result.summary)" in analyze
 
 
 # ---------------------------------------------------------------------------
@@ -66,6 +106,9 @@ def test_frontend_has_no_client_side_score_synthesis(name):
         ("A\tB\t0.9\nB\tC\t-0.4\n", "[0, 1]"),  # was clipped to 0.0
         ("A\tB\t0.9\nB\tC\t1_0\n", "not a number"),  # float() would read 10.0
         ("A B 0.9x\nB C 0.8\n", "not a number"),  # was dropped as a "header"
+        ("A\tB\tNA\nA\tC\t0.5\n", "not a number on line 1"),  # missing-value marker
+        ("A\tB\thigh\nA\tC\t0.5\n", "not a number on line 1"),  # endpoint used later
+        ("A\tB\t0.1234567\nA\tB\t0.12345671\n", "0.1234567 (line 1) vs 0.12345671 (line 2)"),
         ("A\tB\t0.9\nB\tA\t0.2\n", "different weights"),  # last one silently won
     ],
 )
@@ -80,6 +123,58 @@ def test_header_is_still_detected():
     assert frame.values.tolist() == [["A", "B", 0.7], ["B", "C", 0.8]]
     _, report = parse_edge_list("#comment\nnode1,node2,combined_score\nA,B,0.7\n")
     assert report["header"] == ["node1", "node2", "combined_score"]
+    # Header labels that start like a number are fine when they are clearly labels.
+    _, report = parse_edge_list("a\tb\t-log10p\nX\tY\t0.5\n")
+    assert report["header"] == ["a", "b", "-log10p"]
+
+
+def test_utf8_bom_does_not_create_a_phantom_node():
+    payload = analyze_edges_text("\ufeffA\tB\t0.5\nB\tC\t0.4\nA\tC\t0.3\n", iterations=5)
+    assert [n["id"] for n in payload["nodes"]] == ["A", "B", "C"]
+
+
+def _legacy_read_interactions_text(text: str) -> pd.DataFrame:
+    """The SPINNER 1.145 reader, verbatim, as the fidelity reference."""
+    from io import StringIO
+
+    from wiper.io import normalize_interactions
+
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    first = lines[0]
+    sep = "\t" if "\t" in first else "," if "," in first else r"\s+"
+    fields = first.split("\t" if sep == "\t" else "," if sep == "," else None)
+    header = None
+    if len(fields) >= 3:
+        try:
+            float(fields[2])
+        except ValueError:
+            header = 0
+    frame = pd.read_csv(StringIO("\n".join(lines)), sep=sep, header=header, engine="python")
+    return normalize_interactions(frame)
+
+
+VALID_CORPUS = [
+    "A\tB\t0.9\nB\tC\t0.8\nA\tC\t0.5\n",
+    "node1\tnode2\tweight\nTP53\tMDM2\t0.999\nMDM2\tCDKN1A\t0.75\n",
+    "# comment\nA,B,0.9\nB,C,8e-1\nC,D,1E-3\n",
+    "A B 0.9\nB   C 0.8\n  C D .5\n",
+    "A\tB\t0.9\r\nB\tC\t0.8\r\n",
+    '"A","B",0.9\n"B C",D,0.4\n',
+    "\ufeffA\tB\t0.5\nB\tC\t0.4\n",
+    "A\tB\t0.9\textra\tcols\nB\tC\t0.8\tmore\tcols\n",
+    "A\tB\t0.9\nB\tA\t0.9\nC\tC\t0.4\nC\tD\t0\nD\tE\t1\n",
+    "αβ\tγ\t0.7\nγ\tδ-1\t0.6\n",
+    "gene1,gene2,combined_score\nP1,P2,0.123456789012345\nP2,P3,+0.5\nP3,P4,1.\n",
+]
+
+
+@pytest.mark.parametrize("text", VALID_CORPUS)
+def test_valid_input_reaches_engines_exactly_as_before(text):
+    new = read_interactions_text(text)
+    old = _legacy_read_interactions_text(text)
+    assert new["node_a"].tolist() == old["node_a"].tolist()
+    assert new["node_b"].tolist() == old["node_b"].tolist()
+    assert np.array_equal(new["weight"].to_numpy(), old["weight"].to_numpy())
 
 
 def test_node_identifiers_are_kept_verbatim():
@@ -99,13 +194,26 @@ def test_structural_exclusions_are_reported_not_silent():
         "A\tB\t0.9\nB\tC\t0.8\nC\tC\t0.5\nB\tA\t0.9\nC\tD\t0\n", iterations=5
     )
     report = payload["summary"]["input"]
-    assert report["selfLoopsExcluded"] == ["C (line 3)"]
-    assert report["repeatedIdenticalPairs"] == ["A-B (lines 1, 4)"]
-    assert report["zeroWeightEdges"] == ["C-D"]
+    assert report["selfLoopsExcluded"] == {"count": 1, "items": ["C (line 3)"]}
+    assert report["repeatedIdenticalPairs"] == {"count": 1, "items": ["A-B (lines 1, 4)"]}
+    assert report["zeroWeightEdges"] == {"count": 1, "items": ["C-D"]}
     text = " ".join(payload["summary"]["warnings"])
     assert "self-loop" in text and "more than once" in text and "weight 0" in text
     zero = _edge(payload, "C", "D")
     assert zero["rawWeight"] == 0.0 and zero["wiper1"] is None and zero["wiper2"] is None
+
+
+def test_zero_weight_warning_is_accurate_with_novel_edges():
+    payload = analyze_edges_text(
+        "A\tB\t0.9\nB\tC\t0.8\nA\tC\t0\nC\tD\t0.7\n", iterations=5, include_novel=True
+    )
+    ac = _edge(payload, "A", "C")
+    msg = next(w for w in payload["summary"]["warnings"] if "weight 0" in w)
+    assert ac["wiper2"] is None
+    if ac["wiper1"] is not None:  # WIPER1 may infer the pair as a novel edge
+        assert ac["wiper1"]["extended"] is True
+        assert "inferred edge, marked extended" in msg
+    assert "without WIPER1" not in msg
 
 
 # ---------------------------------------------------------------------------
@@ -198,16 +306,42 @@ def test_bypassed_isolated_edges_are_not_flagged_as_incomparable():
 # ---------------------------------------------------------------------------
 
 
-def test_unit_weight_cycle_failure_is_explained_and_not_substituted():
-    payload = analyze_edges_text(square_all_ones(), iterations=10)
+@pytest.mark.parametrize(
+    "text, count",
+    [
+        (square_all_ones(), 4),
+        ("A\tB\t0.9\nB\tC\t1.0\nC\tD\t0.8\n", 1),  # no cycle in the graph needed
+        ("A\tB\t0.9\nB\tC\t0.99999999999999\nC\tD\t0.8\n", 1),  # within tolerance of 1
+    ],
+)
+def test_near_unit_weight_failure_is_explained_and_not_substituted(text, count):
+    payload = analyze_edges_text(text, iterations=10)
     s = payload["summary"]
     assert s["wiper2Available"] is False
     assert all(e["wiper2"] is None for e in payload["edges"])
-    msg = " ".join(s["warnings"])
-    assert "WIPER2 not computed" in msg and "weight 1.0" in msg
-    assert "too many tied" not in msg
-    assert "break tied" not in msg  # never advise perturbing the data
+    assert s["input"]["nearUnitWeightEdges"]["count"] == count
+    msg = next(w for w in s["warnings"] if w.startswith("WIPER2"))
+    assert "recursion limit" in msg and "cyclic predecessors" in msg
+    assert f"has {count} edge(s) with weight 1.0" in msg
+    assert "No approximate values are substituted" in msg
+    assert "break tied" not in " ".join(s["warnings"])  # never advise perturbing the data
     assert s["wiper1Available"] and s["winnerAvailable"]
+
+
+def test_path_cap_on_near_unit_network_says_raising_the_cap_will_not_help():
+    payload = analyze_edges_text(square_all_ones(), iterations=10, max_paths_per_pair=3)
+    msg = next(w for w in payload["summary"]["warnings"] if w.startswith("WIPER2"))
+    assert "max_paths_per_pair=3" in msg and "will not help" in msg
+
+
+def test_recursion_message_for_non_path_engines_does_not_mention_paths(monkeypatch):
+    def boom(*args, **kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(webapp, "run_wiper1", boom)
+    payload = analyze_edges_text("A\tB\t0.9\nB\tC\t0.8\n", iterations=5)
+    msg = next(w for w in payload["summary"]["warnings"] if w.startswith("WIPER1"))
+    assert "recursion limit" in msg and "path" not in msg
 
 
 @pytest.mark.parametrize(
