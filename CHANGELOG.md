@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.146 - 2026-12-20
+
+SmartDrugDiscovery site limits, and no automated visitors.
+
+- spinner.smartdrugdiscovery.org now holds people to the limits every SDD site
+  shares, set in SDD Console: 100 requests an hour, 200 a day, 500 a week and
+  2,000 a month per network address (a page or an analysis is one request, the
+  page's background fetches a quarter). Past a limit: HTTP 429 with
+  `Retry-After` to the reset and the window named ("this hour", "today", "this
+  week", "this month").
+- Crawlers, scripts and headless browsers get HTTP 403 beyond the home page,
+  `robots.txt` and icons; link previews (Slack, LinkedIn, X...) still work, 100
+  an hour per service. A new `robots.txt` says the same. Calls with a valid
+  developer key are neither refused nor counted.
+- Runs in Vercel Routing Middleware (`middleware.js`, `lib/site-limits.mjs`),
+  counted with SDD Console when `SDD_CONSOLE_CLIENT_ID` /
+  `SDD_CONSOLE_CLIENT_SECRET` are set, otherwise on each instance at the free
+  cap. `SDD_SITE_LIMITS=off` turns it off. See `DEPLOY.md`, step 2b.
 ## 1.145 - 2026-12-01
 
 Developer keys can also live in one variable per partner.

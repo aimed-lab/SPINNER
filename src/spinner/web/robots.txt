@@ -1,0 +1,17 @@
+# SPINNER (spinner.smartdrugdiscovery.org). Crawlers are not served here beyond the home page; SDD Public
+# (public.smartdrugdiscovery.org) is the SmartDrugDiscovery site open to crawlers.
+
+User-agent: Slackbot
+User-agent: Slackbot-LinkExpanding
+User-agent: LinkedInBot
+User-agent: Twitterbot
+User-agent: facebookexternalhit
+User-agent: Discordbot
+User-agent: WhatsApp
+User-agent: TelegramBot
+User-agent: SkypeUriPreview
+Allow: /
+
+User-agent: *
+Allow: /$
+Disallow: /

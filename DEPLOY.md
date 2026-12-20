@@ -2,9 +2,13 @@
 
 SPINNER is served on Vercel as a static frontend (`src/spinner/web`) plus one
 Python serverless function (`api/analyze.py`) that runs the WIPER/WINNER scoring.
-It is **open and free**. Automated / agentic traffic is **rate limited to 100
-requests/hour per IP** on `POST /api/analyze` (HTTP 429 when exceeded); requests
-carrying a valid **developer API key** bypass the limit.
+It is **open and free** to people, within the SmartDrugDiscovery site limits
+(set in SDD Console): 100 requests an hour, 200 a day, 500 a week and 2,000 a
+month per network address, and **no automated visitors** beyond the home page
+(HTTP 403), except link previews and requests carrying a valid **developer API
+key**, which bypass both. These run in Vercel Routing Middleware
+(`middleware.js`, step 2b). `POST /api/analyze` also keeps its own Upstash
+limiter (step 2).
 
 Do these steps **while logged into the Vercel account that owns `aimed-lab.org`**
 (so the subdomain attaches natively).
@@ -24,6 +28,23 @@ just unlimited.
   → create a Redis database and **connect it to this project**.
 - That auto-injects `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` as
   project env vars. (Rate limiting turns on automatically once they are present.)
+
+## 2b. SDD site limits (Routing Middleware)
+`middleware.js` (logic in `lib/site-limits.mjs`) runs on Vercel before every
+page and API call. With no settings it already holds everyone to the free cap,
+counted on each server instance. To count across instances with SDD Console
+(and to honour each level's cap set there), add the app's SDD Console service
+client (a Keycloak client-credentials client in the `sdd` realm):
+```bash
+vercel env add SDD_CONSOLE_CLIENT_ID production       # the spinner service client
+vercel env add SDD_CONSOLE_CLIENT_SECRET production
+vercel env add SDD_RATE_SECRET production             # random 32+ chars; the key visitors' addresses are hashed with
+```
+Optional: `SDD_CONSOLE_URL` (default https://console.smartdrugdiscovery.org),
+`SDD_AUTH_TOKEN_URL` (default the `sdd` realm's token endpoint at
+auth.smartdrugdiscovery.org). `SDD_SITE_LIMITS=off` turns the middleware off.
+The middleware also reads `SPINNER_API_KEYS` / `SPINNER_API_KEYS_<NAME>` so a
+keyed call is neither refused nor counted.
 
 ## 3. Issue developer API keys (lab members + smartdrugdiscovery.org partners)
 Generate one key per person/partner:
@@ -94,7 +115,8 @@ curl -s https://spinner.aimed-lab.org/api/analyze \
 ## Notes
 - The limiter is a Redis sliding-window log; a rejected request is not counted,
   and any store error **fails open** (never blocks the free service).
-- Rate limiting lives in the Vercel function only. If you ever expose the
-  persistent server (`spinner-web`) publicly, it is **not** limited.
+- The site limits live in the Vercel middleware, and the Upstash limiter in the
+  Vercel function. If you ever expose the persistent server (`spinner-web`,
+  Render, Docker, Hugging Face) publicly, it is **not** limited.
 - Python serverless cold starts (scipy/pandas) take a few seconds on the first
   request after idle; the frontend's client-side fallback keeps the UI responsive.

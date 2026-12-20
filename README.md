@@ -201,7 +201,36 @@ The response has `nodes`, `edges`, and a `summary` carrying
 `wiper1Available` / `wiper2Available` / `winnerAvailable` flags and, on dense
 graphs where an engine is skipped, a `summary.warnings` array — the request
 still returns `200` with raw edges plus whatever scored. Full schema in
-[`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+[`docs/INTEGRATION.md`](docs/INTEGRATION.md). On spinner.smartdrugdiscovery.org a
+script needs a developer key; see [Limits and automated visitors](#limits-and-automated-visitors).
+
+## Limits and automated visitors
+
+spinner.smartdrugdiscovery.org follows the limits every SmartDrugDiscovery
+(SDD) site shares, set in SDD Console:
+
+- **People** may make 100 requests an hour, 200 a day, 500 a week and 2,000 a
+  month from one network address (SPINNER has no sign-in, so everyone counts as
+  a visitor without an account). Opening a page or running an analysis is one
+  request; the page's own background fetches count a quarter. The day is the
+  UTC day, the week starts Monday 00:00 UTC, the month on the 1st.
+- Past a limit the site answers **HTTP 429** with a `Retry-After` header that
+  counts to the moment the limit resets: a short page for pages, and JSON
+  (`{"error": "rate_limited", "window": "hour" | "day" | "week" | "month",
+  "retry_after": <seconds>}`) for `/api/analyze`.
+- **Automated visitors** (search and AI crawlers, scripts such as curl or
+  python-requests, headless browsers) are not served beyond the home page,
+  `robots.txt` and icons: everything else answers **HTTP 403**. SDD Public
+  (public.smartdrugdiscovery.org) is the SDD site open to crawlers.
+  Link-preview fetchers (Slack, LinkedIn, X, Facebook, Discord, WhatsApp,
+  Telegram, Skype) still get a shared page, 100 an hour per service.
+- **Developer keys** (`X-API-Key` or `Authorization: Bearer`, see
+  [`DEPLOY.md`](DEPLOY.md)) are neither limited nor refused as automated, so
+  pipelines and partner apps call `/api/analyze` with their key.
+
+The rules run in Vercel Routing Middleware (`middleware.js`, with the logic in
+`lib/site-limits.mjs`) in front of both the pages and the API. Running SPINNER
+locally (`spinner-web`) is not limited.
 
 ## License
 

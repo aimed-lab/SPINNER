@@ -279,6 +279,23 @@ Invalid input (empty edge list, unparseable body) returns `400` with
 `{ "error": "<message>" }`. A skipped engine on a valid graph is **not** an
 error — that path returns `200` with warnings as above.
 
+### Limits on the hosted site (`403`, `429`)
+
+On spinner.smartdrugdiscovery.org the SmartDrugDiscovery site limits apply
+(see the README, "Limits and automated visitors"):
+
+- A call from a script or HTTP library (curl, python-requests, a headless
+  browser...) without a developer key gets `403`
+  `{ "error": "agents_not_served", "message": "..." }`. Send the key as
+  `X-API-Key: <key>` or `Authorization: Bearer <key>`; keyed calls are not
+  limited.
+- People are held to 100 requests an hour, 200 a day, 500 a week and 2,000 a
+  month per network address. Past a limit the API answers `429`
+  `{ "error": "rate_limited", "window": "hour" | "day" | "week" | "month",
+  "retry_after": <seconds> }` with a `Retry-After` header.
+
+A SPINNER you run yourself (`spinner-web`) has none of these limits.
+
 ---
 
 ## 3. Hand off to GeneTerrain (drug-target map)
@@ -308,6 +325,7 @@ compose for either a human (button) or an agent (URL).
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/` , `/index.html`, `/app.js`, `/styles.css` | Serve the explorer UI. |
+| `GET` | `/robots.txt` | Crawler rules (home page only; link previews allowed). |
 | `POST` | `/api/analyze` | Score an edge list; returns JSON. |
 | `OPTIONS` | `/api/analyze` | CORS preflight. |
 
