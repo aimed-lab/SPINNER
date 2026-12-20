@@ -283,6 +283,7 @@ function edgeTooltip(edge) {
       ${wiperWeightLine("WIPER2", edge.wiper2)}
       <div class="tipLine"><span>WIPER2 UFC</span><strong>${fmt(edge.wiper2 && edge.wiper2.ufc0)} -> ${fmt(edge.wiper2 && edge.wiper2.score)}</strong></div>
       <div class="tipLine"><span>Path load</span><strong>${fmt(edge.wiper2 && edge.wiper2.pathLoad)}</strong></div>
+      ${edge.wiper2 && edge.wiper2.comparable === false ? `<div class="tipLine"><span>WIPER2 caution</span><strong>co-path degree 0</strong></div>` : ""}
     </div>`;
 }
 
@@ -314,21 +315,70 @@ function edgeScoreObject(edge, metric = state.metric) {
   return null;
 }
 
+// Returns the selected engine's value, or null when that engine produced no
+// score for this edge. Never substitutes another quantity (e.g. the raw
+// weight) under an engine's label: a missing score stays missing.
 function edgeValue(edge, metric = state.metric) {
   if (metric === "raw") return edge.rawWeight;
   const scores = edgeScoreObject(edge, metric);
-  // When the selected WIPER metric is unavailable (e.g. the backend skipped
-  // WIPER1/WIPER2 on a dense graph), fall back to raw weight so edges still
-  // render and filter instead of vanishing from the canvas.
-  if (!scores) return edge.rawWeight;
+  if (!scores) return null;
   const value = state.edgeMeasure === "weight" ? scores.weight : scores.score;
-  return value === null || value === undefined ? edge.rawWeight : value;
+  return value === undefined ? null : value;
 }
 
 function edgeRank(edge, metric) {
   if (metric === "raw") return edge.rawRank;
-  if (metric === "wiper1") return (edge.wiper1 && edge.wiper1.rank) || edge.rawRank;
-  return (edge.wiper2 && edge.wiper2.rank) || edge.rawRank;
+  const scores = edgeScoreObject(edge, metric);
+  return scores && scores.rank ? scores.rank : null;
+}
+
+// Edges with no score in the selected metric are not drawn; say so.
+function unscoredNote() {
+  if (!state.data || state.metric === "raw") return "";
+  const n = state.data.edges.filter((edge) => edgeValue(edge) === null).length;
+  return n ? ` (${n} without a ${metricLabel()} score hidden)` : "";
+}
+
+// Clear every rendered result so a failed analysis never leaves the previous
+// network's scores on screen next to the new input.
+function clearResults() {
+  state.data = null;
+  state.selected = null;
+  state.selectedKind = null;
+  state.plannedRoute = null;
+  if (els.svg) els.svg.replaceChildren();
+  if (els.rows) els.rows.replaceChildren();
+  if (els.nodeRows) els.nodeRows.replaceChildren();
+  if (els.selected) els.selected.replaceChildren();
+  if (els.edgeLegend) els.edgeLegend.textContent = "";
+  if (els.sizeLegend) els.sizeLegend.textContent = "";
+  if (els.explorerDetails) els.explorerDetails.hidden = true;
+  if (els.explorerSearchResults) els.explorerSearchResults.hidden = true;
+  renderRouteDirections(null);
+}
+
+// If the selected edge engine was not computed for this network, show the
+// raw weights under their own "Raw" label instead of an empty canvas.
+function ensureMetricAvailable(summary) {
+  const missing =
+    (state.metric === "wiper1" && summary && summary.wiper1Available === false) ||
+    (state.metric === "wiper2" && summary && summary.wiper2Available === false);
+  if (!missing) return;
+  const engine = state.metric === "wiper1" ? "WIPER1" : "WIPER2";
+  setSegment("metricSegments", "metric", "raw", "data-metric");
+  addChatMessage("agent", `${engine} was not computed for this network (see warnings), so the view switched to Raw weights. No ${engine} values are shown.`);
+}
+
+// Same for the trip planner: never route on an engine that was not computed.
+function ensureRouteModeAvailable(summary) {
+  const mode = state.routeMode;
+  const missing =
+    (mode === "wiper1" && summary && summary.wiper1Available === false) ||
+    (mode === "wiper2" && summary && summary.wiper2Available === false);
+  if (!missing) return;
+  state.routeMode = "raw";
+  document.querySelectorAll("#routeModeSegments button[data-route-mode]").forEach((b) =>
+    b.classList.toggle("active", b.getAttribute("data-route-mode") === "raw"));
 }
 
 function nodeValue(node) {
@@ -446,6 +496,10 @@ function renderEdgeLegend(edges, minScore, maxScore) {
   if (!els.edgeLegend) return;
   if (!edges.length) {
     els.edgeLegend.textContent = "";
+    return;
+  }
+  if (!finiteValues(edges, scaledEdgeValue).length) {
+    els.edgeLegend.textContent = `${metricLabel()}: no scores for this network`;
     return;
   }
   const values = [0, 0.5, 1].map((t) => minScore + (maxScore - minScore) * t);
@@ -802,7 +856,8 @@ function edgeReason(edge) {
     return `edge-neighborhood degree ${edge.wiper1.degree}; ${ext}`;
   }
   if (!edge.wiper2) return "no WIPER2 score";
-  return `path load ${fmt(edge.wiper2.pathLoad)}; co-path degree ${edge.wiper2.coPathDegree || 0}`;
+  const caution = edge.wiper2.comparable === false ? " (score not comparable: shares no shortest path with another edge)" : "";
+  return `path load ${fmt(edge.wiper2.pathLoad)}; co-path degree ${edge.wiper2.coPathDegree || 0}${caution}`;
 }
 
 function drawNetwork() {
@@ -957,7 +1012,7 @@ function drawNetwork() {
   // Reflect the actual on-screen counts (post-filter, post-culling) in the badge.
   if (els.summary && state.data.summary) {
     const s = state.data.summary;
-    els.summary.textContent = `${drawnNodes}/${s.nodeCount} nodes, ${drawnEdges}/${s.inputEdgeCount} edges shown`;
+    els.summary.textContent = `${drawnNodes}/${s.nodeCount} nodes, ${drawnEdges}/${s.inputEdgeCount} edges shown${unscoredNote()}`;
   }
 }
 
@@ -1090,8 +1145,9 @@ function renderTable() {
     .sort((a, b) => {
       const av = scaledEdgeValue(a);
       const bv = scaledEdgeValue(b);
-      if (av === null || av === undefined || !Number.isFinite(av)) return 1;
-      if (bv === null || bv === undefined || !Number.isFinite(bv)) return -1;
+      const aMissing = av === null || av === undefined || !Number.isFinite(av);
+      const bMissing = bv === null || bv === undefined || !Number.isFinite(bv);
+      if (aMissing || bMissing) return Number(aMissing) - Number(bMissing);
       return bv - av;
     });
   els.rows.replaceChildren();
@@ -1205,6 +1261,7 @@ function renderSelected() {
     ["WIPER2 UFC", fmt(edge.wiper2 && edge.wiper2.score)],
     ["WIPER2 W", fmt(edge.wiper2 && edge.wiper2.weight)],
     ["Path load", fmt(edge.wiper2 && edge.wiper2.pathLoad)],
+    ...(edge.wiper2 && edge.wiper2.comparable === false ? [["WIPER2 caution", edge.wiper2.note || "co-path degree 0"]] : []),
     [`${edge.source} WINNER`, source ? `${fmt(source.winner)} (#${source.rank})` : "-"],
     [`${edge.target} WINNER`, target ? `${fmt(target.winner)} (#${target.rank})` : "-"],
     ["Shown", shown],
@@ -1400,22 +1457,27 @@ function findNodeId(value) {
   return insensitive ? insensitive.id : null;
 }
 
+// Probability used for routing, or null when the selected mode has no
+// positive value for this edge (engine not computed, zero-weight edge, ...).
+// Such edges are not traversable in that mode: no default probability is
+// substituted. (Values >= 1 are capped just below 1 so -log p stays > 0.)
 function routeProbability(edge, mode) {
-  // Use the WIPER weight (normalized [0,1] probability) rather than the
-  // UFC `score`, which is an unbounded counts-like quantity. Top edges have
-  // score ≈ 1 and produce p=1.000, −log p=0.000 — not a probability.
+  // Use the WIPER weight W rather than the unbounded UFC `score`.
   let p;
-  if (mode === "raw") p = Number(edge.rawWeight);
-  else if (mode === "wiper1") p = edge.wiper1 && Number(edge.wiper1.weight);
-  else if (mode === "wiper2") p = edge.wiper2 && Number(edge.wiper2.weight);
-  else p = Number(edge.rawWeight);
-  if (!Number.isFinite(p) || p <= 0) return 1e-6;
+  if (mode === "raw") p = edge.rawWeight;
+  else if (mode === "wiper1") p = edge.wiper1 ? edge.wiper1.weight : null;
+  else if (mode === "wiper2") p = edge.wiper2 ? edge.wiper2.weight : null;
+  else p = edge.rawWeight;
+  if (p === null || p === undefined) return null;
+  p = Number(p);
+  if (!Number.isFinite(p) || p <= 0) return null;
   return Math.min(0.999999, p);
 }
 
 function routeEdgeCost(edge, mode) {
   if (mode === "hops") return 1;
-  return -Math.log(routeProbability(edge, mode));
+  const p = routeProbability(edge, mode);
+  return p === null ? null : -Math.log(p);
 }
 
 function routeStrength(edge) {
@@ -1429,6 +1491,7 @@ function bestRoute(sourceId, targetId, mode) {
   state.data.edges.forEach((edge) => {
     if (!graph.has(edge.source) || !graph.has(edge.target)) return;
     const cost = routeEdgeCost(edge, mode);
+    if (cost === null) return; // no value in this mode: not traversable
     graph.get(edge.source).push({ node: edge.target, edge, cost });
     graph.get(edge.target).push({ node: edge.source, edge, cost });
   });
@@ -1526,7 +1589,7 @@ function routeSummary(route) {
     const to = route.nodes[index + 1];
     return `${from}-${to} p ${fmt(routeProbability(edge, mode))}`;
   });
-  return `Trip ${route.sourceId} to ${route.targetId}: ${route.nodes.join(" -> ")}. ${route.edges.length} leg${route.edges.length === 1 ? "" : "s"}; average ${metricLabel()} strength ${fmt(route.averageStrength)}. Legs: ${legs.join("; ")}.`;
+  return `Trip ${route.sourceId} to ${route.targetId}: ${route.nodes.join(" -> ")}. ${route.edges.length} leg${route.edges.length === 1 ? "" : "s"}; average ${routeModeLabel(mode)} strength ${fmt(route.averageStrength)}. Legs: ${legs.join("; ")}.`;
 }
 
 function centerRoute(route) {
@@ -1568,7 +1631,10 @@ function planTrip(sourceValue, targetValue) {
   if (!route) {
     state.plannedRoute = null;
     render();
-    addChatMessage("agent", `No connected route found between ${sourceId} and ${targetId}.`);
+    const mode = state.routeMode || "wiper2";
+    const unscored = mode === "hops" ? 0 : state.data.edges.filter((edge) => routeProbability(edge, mode) === null).length;
+    const why = unscored ? ` ${unscored} edge(s) have no positive ${routeModeLabel(mode)} value and cannot be traversed in this mode.` : "";
+    addChatMessage("agent", `No connected route found between ${sourceId} and ${targetId} using ${routeModeLabel(mode)}.${why}`);
     return false;
   }
   state.plannedRoute = {
@@ -1609,7 +1675,7 @@ function render() {
   const s = state.data.summary;
   const nodeIds = activeNodeIds();
   const edgeIds = activeEdgeIds(nodeIds);
-  els.summary.textContent = `${nodeIds.size}/${s.nodeCount} nodes, ${edgeIds.size}/${s.inputEdgeCount} edges shown`;
+  els.summary.textContent = `${nodeIds.size}/${s.nodeCount} nodes, ${edgeIds.size}/${s.inputEdgeCount} edges shown${unscoredNote()}`;
   if (els.viewSummary) {
     const routeText = state.plannedRoute ? `, trip ${state.plannedRoute.sourceId} to ${state.plannedRoute.targetId}` : "";
     els.viewSummary.textContent = `${state.layoutMode.toUpperCase()} layout, ${metricLabel()} ${state.metric === "raw" ? "raw" : state.edgeMeasure.toUpperCase()} view, ${state.edgeScale} edge scale${routeText}`;
@@ -1641,16 +1707,21 @@ async function analyze() {
     });
     result = await response.json();
   } catch (err) {
+    clearResults();
     els.summary.textContent = `Analysis failed: ${err && err.message ? err.message : err}`;
     els.summary.className = "error";
     return;
   }
   if (!response.ok) {
+    clearResults();
     els.summary.textContent = result.error || "Analysis failed";
     els.summary.className = "error";
     return;
   }
   state.data = result;
+  renderRouteDirections(null); // a previous network's trip never carries over
+  ensureMetricAvailable(result.summary);
+  ensureRouteModeAvailable(result.summary);
   state.positions = new Map();
   state.layoutSignature = "";
   state.plannedRoute = null;
@@ -1660,6 +1731,8 @@ async function analyze() {
   state.selectedKind = null;
   state.detailsHidden = true;
   render();
+  const notices = (result.summary && result.summary.notices) || [];
+  if (notices.length) addChatMessage("agent", `Input: ${notices.join(" ")}`);
   const warns = (result.summary && result.summary.warnings) || [];
   if (warns.length) {
     addChatMessage("agent", `Analysis warnings:\n- ${warns.join("\n- ")}`);
@@ -1668,17 +1741,21 @@ async function analyze() {
   }
 }
 
+// Generated weights are interaction probabilities: strictly between 0 and 1.
+const GEN_MIN_WEIGHT = 0.001;
+const GEN_MAX_WEIGHT = 0.999;
+
 function generatorSettings() {
   const nodeCount = Math.max(3, Math.min(80, Math.round(Number(els.generatorNodeCount.value) || 12)));
   const maxEdges = (nodeCount * (nodeCount - 1)) / 2;
   const edgeCount = Math.max(nodeCount - 1, Math.min(maxEdges, Math.round(Number(els.generatorEdgeCount.value) || 18)));
-  let minWeight = Math.max(0, Math.min(1, Number(els.generatorMinWeight.value) || 0));
-  let maxWeight = Math.max(0, Math.min(1, Number(els.generatorMaxWeight.value) || 1));
+  let minWeight = Math.max(GEN_MIN_WEIGHT, Math.min(GEN_MAX_WEIGHT, Number(els.generatorMinWeight.value) || GEN_MIN_WEIGHT));
+  let maxWeight = Math.max(GEN_MIN_WEIGHT, Math.min(GEN_MAX_WEIGHT, Number(els.generatorMaxWeight.value) || GEN_MAX_WEIGHT));
   if (minWeight > maxWeight) [minWeight, maxWeight] = [maxWeight, minWeight];
   els.generatorNodeCount.value = nodeCount;
   els.generatorEdgeCount.value = edgeCount;
-  els.generatorMinWeight.value = minWeight.toFixed(2);
-  els.generatorMaxWeight.value = maxWeight.toFixed(2);
+  els.generatorMinWeight.value = minWeight.toFixed(3);
+  els.generatorMaxWeight.value = maxWeight.toFixed(3);
   return { nodeCount, edgeCount, minWeight, maxWeight };
 }
 
@@ -1698,7 +1775,9 @@ function makeGeneratedEdges(settings) {
     keys.add(key);
     degrees.set(a, (degrees.get(a) || 0) + 1);
     degrees.set(b, (degrees.get(b) || 0) + 1);
-    edges.push([a, b, Math.max(0, Math.min(1, weight))]);
+    // Interaction probabilities must lie strictly in (0, 1); keep generated
+    // weights inside the range that still prints as 0.001 .. 0.999.
+    edges.push([a, b, Math.max(GEN_MIN_WEIGHT, Math.min(GEN_MAX_WEIGHT, weight))]);
     return true;
   };
   const randomPair = () => {
@@ -1775,10 +1854,15 @@ function makeGeneterrain() {
 }
 
 function rowsToTsv(rows) {
+  if (!rows) return "";
   return rows.map((row) => row.map((value) => value === null || value === undefined ? "" : String(value)).join("\t")).join("\n");
 }
 
 function downloadText(filename, text, type = "text/tab-separated-values;charset=utf-8") {
+  if (!state.data) {
+    addChatMessage("agent", "There are no analysis results to export.");
+    return;
+  }
   const blob = new Blob([text], { type });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -1894,6 +1978,7 @@ function outputNotionReport() {
 }
 
 function htmlTable(rows) {
+  if (!rows) return "";
   return `<table>${rows.map((row, i) => `<tr>${row.map((cell) => `<${i === 0 ? "th" : "td"}>${escapeHtml(cell === null || cell === undefined ? "" : cell)}</${i === 0 ? "th" : "td"}>`).join("")}</tr>`).join("")}</table>`;
 }
 

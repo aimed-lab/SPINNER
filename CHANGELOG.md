@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.147 - 2026-12-20
+
+Scientific-integrity fixes in the SPINNER integration layer. WIPER1, WIPER2
+and WINNER are not modified. On valid input every engine output is
+bit-identical to 1.145, except where node identifiers were previously mangled
+(e.g. `007` and `7` merged); see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`.
+
+- **Removed client-side score fabrication.** `index.html` replaced
+  `window.fetch` so any failed `/api/analyze` call (backend down, `400`, `429`
+  rate limit, `5xx`) returned `200` with invented WIPER1/WIPER2/WINNER values.
+  The explorer now shows the real error.
+- **No raw weights under engine labels.** When an edge had no WIPER score
+  (engine not computed, zero-weight edge, WIPER1-only novel edge), the UI
+  showed its raw weight and raw rank labelled as the WIPER1/WIPER2 value, in
+  the canvas, details, search and "shown network" export. Missing scores are
+  now shown as missing; if an engine was not computed for the network the view
+  switches to the labelled Raw metric with a notice. The trip planner no
+  longer gives edges without a value a default probability of 1e-6 (which also
+  made zero-weight edges traversable); such edges are not traversable in that
+  mode. A failed analysis now clears the previous network, legends and route
+  instead of leaving its scores on screen.
+- **Input validation instead of coercion.** Non-numeric, missing, NaN/inf and
+  out-of-range weights were silently turned into `0` (dropping the edge) or
+  clipped; conflicting duplicate pairs silently kept the last weight; a
+  first edge with a number-like weight (`0.9x`) was dropped as a "header"
+  (detected headers are now always reported in `summary.notices`);
+  numeric-looking node IDs were
+  rewritten (`007`→`7`, `7157`→`7157.0`). These are now rejected with line
+  numbers, or kept verbatim. Self-loops and repeated identical pairs are
+  reported in `summary.input` / `summary.warnings`.
+- **Weights must be strictly between 0 and 1** (`0 < w < 1`), as interaction
+  probabilities (confirmed by Prof. Chen). Weights of exactly 0 or 1 are now
+  rejected with line numbers; previously 0 silently removed the edge from all
+  engines and 1.0 often made WIPER2 fail. The network generator keeps
+  generated weights within 0.001–0.999.
+- **Thresholding recommended before analysis.** A weight of 0 means no
+  probability of interaction, so the error for zero-weight edges now
+  recommends filtering the PPI data with a confidence threshold first (e.g.
+  weight ≥ 0.5, lab guidance). The README and integration guide explain how;
+  SPINNER itself does not filter edges.
+- **Accurate engine-failure messages.** WIPER1/WIPER2 failure messages
+  advised users to "break tied edge weights" (i.e. alter their data), and
+  memory/overflow errors in any engine were described as tied-path enumeration
+  problems. Each failure now states its real cause and that no values are
+  substituted. WIPER2 failures on networks with weights within about 1e-12
+  of 1, a known engine limitation, are explained, including when they surface
+  as the path-cap error.
+- **WIPER2 `comparable` flag** for edges with co-path degree 0 and positive
+  path load (the barbell ranking anomaly); scores unchanged.
+- WIPER2 path-load detail now uses the request's `maxPathsPerPair`; the Vercel
+  function forwards `maxPathsPerPair` like the local server.
+- `summary.provenance` records engine versions and parameters.
+- Validation harness in `validation/` (synthetic panel, before/after
+  comparison, reproduction scripts) and `tests/test_scientific_integrity.py`.
+
 ## 1.146 - 2026-12-15
 
 Fixed: node names from a shared network can no longer run script in the page.
@@ -8,6 +63,7 @@ Fixed: node names from a shared network can no longer run script in the page.
   written into the page without escaping, so a network opened from a crafted
   link (`#data=`, `#edges=`, `?edges=`) could run script in SPINNER's page.
   They are escaped now, as node names already were elsewhere.
+
 ## 1.145 - 2026-12-01
 
 Developer keys can also live in one variable per partner.
