@@ -86,6 +86,8 @@
           <details class="inlineDetails" open>
             <summary>Paste edge list (tsv: node1 ⇥ node2 ⇥ weight)</summary>
             <textarea id="edgeText" spellcheck="false"></textarea>
+            <p class="inputHint">Weights are <strong>interaction probabilities</strong>, strictly between 0 and 1 (<code>0 &lt; w &lt; 1</code>). Threshold your PPI data (e.g. keep <code>w &nbsp;≥&nbsp; 0.5</code>) before analysis. <button type="button" id="methodsLinkInput" class="linkButton">Methods &amp; citations</button></p>
+            <div id="inputError" class="inputError" role="alert" hidden></div>
             <button id="analyzeBtn" type="button" class="railAction primary" style="margin-top:0.4rem;width:100%">Run analysis</button>
           </details>
 
@@ -152,7 +154,7 @@
             </button>
             <button id="exportFigureBtn" type="button" class="railAction">
               <span class="railKey" aria-hidden="true">▧</span>
-              <span>Export visualization (SVG)</span>
+              <span>Export figure (PNG / SVG)…</span>
             </button>
             <button id="exportShownBtn" type="button" class="railAction">
               <span class="railKey" aria-hidden="true">↓</span>
@@ -194,6 +196,7 @@
               </div>
               <div class="explorerHeaderMeta">
                 <span class="statusBadge" data-state="ready"><span class="statusDot" aria-hidden="true"></span><span id="summary">Ready</span></span>
+                <button id="methodsBtn" type="button" class="topIconButton" aria-label="Methods and citations" title="Methods &amp; citations"><span aria-hidden="true">ⓘ</span></button>
                 <button id="themeToggleBtn" type="button" class="topIconButton" aria-label="Switch to dark mode" title="Switch to dark mode"><span aria-hidden="true">☾</span></button>
                 <button id="accountBtn" type="button" class="accountButton" aria-label="Account settings" title="Account settings"><span aria-hidden="true">JY</span></button>
               </div>
@@ -519,6 +522,74 @@
       <a href="https://www.smartdrugdiscovery.org/privacy">Privacy Policy</a>
     </sdd-site-footer>
     <script type="module" src="https://public.smartdrugdiscovery.org/shell/v1/sdd-site-footer.js"></script>
+    <dialog id="figureDialog" class="methodsDialog figureDialog">
+      <form id="figureForm" method="dialog" class="methodsDialogInner">
+        <header class="methodsDialogHead">
+          <h2>Export figure</h2>
+          <button type="button" class="methodsClose" id="figureCancel" aria-label="Close">×</button>
+        </header>
+        <label class="figField">
+          <span>Title (optional)</span>
+          <input type="text" id="figTitle" placeholder="e.g. C-108 network — WIPER2 edges, WINNER nodes" />
+        </label>
+        <div class="figRow">
+          <label class="figField">
+            <span>Format</span>
+            <select id="figFormat">
+              <option value="png" selected>PNG (raster)</option>
+              <option value="svg">SVG (vector)</option>
+            </select>
+          </label>
+          <label class="figField" id="figScaleField">
+            <span>Resolution</span>
+            <select id="figScale">
+              <option value="1">1× (900px)</option>
+              <option value="2" selected>2× (1800px)</option>
+              <option value="4">4× (3600px)</option>
+            </select>
+          </label>
+          <label class="figField">
+            <span>Background</span>
+            <select id="figBackground">
+              <option value="white" selected>White</option>
+              <option value="transparent">Transparent</option>
+            </select>
+          </label>
+        </div>
+        <label class="figCheck"><input type="checkbox" id="figLegends" checked /> Include legends &amp; caption (engine versions, citation)</label>
+        <div class="figActions">
+          <button type="submit" class="railAction primary" id="figDownload">Download</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="methodsDialog" class="methodsDialog">
+      <form method="dialog" class="methodsDialogInner">
+        <header class="methodsDialogHead">
+          <h2>How SPINNER works</h2>
+          <button type="submit" class="methodsClose" aria-label="Close">×</button>
+        </header>
+        <p class="methodsFlow"><strong>Build → Score → Explore → Export.</strong> SPINNER is the
+          integration layer: it runs the real engines and shows their actual output — missing
+          scores are shown as missing, never invented.</p>
+        <ul class="methodsList">
+          <li><strong>WIPER1</strong> — edge ranking by weighted in-path traversal (the original WIPER formulation).</li>
+          <li><strong>WIPER2</strong> — SPINNER's path-aware extension: ranks edges by the shortest-path flow they carry.</li>
+          <li><strong>WINNER</strong> — node prioritization by restart propagation; sizes the nodes.</li>
+          <li><strong>DEMA</strong> — the quantitative network layout option.</li>
+        </ul>
+        <p class="methodsRule"><strong>Edge weights are interaction probabilities, strictly
+          between 0 and 1</strong> (<code>0 &lt; w &lt; 1</code>). A weight of 0 means no interaction —
+          threshold your PPI data (e.g. keep <code>w ≥ 0.5</code>) before analysis. Invalid lines are
+          rejected with line numbers, not silently changed.</p>
+        <h3>Cite</h3>
+        <ul class="methodsRefs">
+          <li><strong>WIPER</strong> — Yue et&nbsp;al. 2019, <em>Quant Biol</em>. <a href="https://doi.org/10.1007/s40484-019-0180-y" target="_blank" rel="noopener">doi:10.1007/s40484-019-0180-y</a></li>
+          <li><strong>WINNER</strong> — Nguyen et&nbsp;al. 2022, <em>Front Big Data</em>. <a href="https://doi.org/10.3389/fdata.2022.1016606" target="_blank" rel="noopener">doi:10.3389/fdata.2022.1016606</a></li>
+          <li><strong>DEMA</strong> — Weng et&nbsp;al. 2022, <em>Bioinformatics</em>. <a href="https://doi.org/10.1093/bioinformatics/btac261" target="_blank" rel="noopener">doi:10.1093/bioinformatics/btac261</a></li>
+          <li>SPINNER has no separate paper yet — cite it as software (this repository).</li>
+        </ul>
+      </form>
+    </dialog>
     <script src="app.js"></script>
     <script>
       // Keep the footer's light/dark look with SPINNER's own theme switch (body[data-theme]).

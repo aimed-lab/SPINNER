@@ -55,6 +55,10 @@ const els = {
   themeToggle: document.getElementById("themeToggleBtn"),
   account: document.getElementById("accountBtn"),
   summary: document.getElementById("summary"),
+  inputError: document.getElementById("inputError"),
+  methodsBtn: document.getElementById("methodsBtn"),
+  methodsLinkInput: document.getElementById("methodsLinkInput"),
+  methodsDialog: document.getElementById("methodsDialog"),
   viewSummary: document.getElementById("viewSummary"),
   svg: document.getElementById("networkSvg"),
   rows: document.getElementById("edgeRows"),
@@ -1689,9 +1693,40 @@ function render() {
   renderSearchResults();
 }
 
+function showInputError(message) {
+  if (!els.inputError) return;
+  // The backend joins separate problems with " | "; show them as a list with
+  // the line numbers it reported, instead of one long run-on line.
+  const parts = String(message || "Analysis failed")
+    .split(" | ")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  els.inputError.innerHTML = "";
+  const title = document.createElement("p");
+  title.className = "inputErrorTitle";
+  title.textContent = parts.length > 1 ? "Input rejected:" : "Analysis failed";
+  els.inputError.appendChild(title);
+  const ul = document.createElement("ul");
+  for (const p of parts) {
+    const li = document.createElement("li");
+    li.textContent = p;
+    ul.appendChild(li);
+  }
+  els.inputError.appendChild(ul);
+  els.inputError.hidden = false;
+}
+
+function clearInputError() {
+  if (els.inputError) {
+    els.inputError.hidden = true;
+    els.inputError.innerHTML = "";
+  }
+}
+
 async function analyze() {
   els.summary.textContent = "Scoring...";
   els.summary.className = "";
+  clearInputError();
   const payload = {
     text: els.edgeText.value,
     iterations: Number(els.iterations.value) || 80,
@@ -1708,14 +1743,19 @@ async function analyze() {
     result = await response.json();
   } catch (err) {
     clearResults();
-    els.summary.textContent = `Analysis failed: ${err && err.message ? err.message : err}`;
+    const msg = `Analysis failed: ${err && err.message ? err.message : err}`;
+    els.summary.textContent = msg;
     els.summary.className = "error";
+    showInputError(msg);
     return;
   }
   if (!response.ok) {
     clearResults();
-    els.summary.textContent = result.error || "Analysis failed";
+    const msg = result.error || `Analysis failed (HTTP ${response.status})`;
+    // Keep the status badge short; put the full, line-numbered detail in the panel.
+    els.summary.textContent = parseInt(response.status, 10) === 400 ? "Input rejected — see details" : msg;
     els.summary.className = "error";
+    showInputError(msg);
     return;
   }
   state.data = result;
@@ -2021,15 +2061,199 @@ function exportWord() {
   downloadText("spinner_method_results.doc", html, "application/msword;charset=utf-8");
 }
 
-function exportFigure() {
-  const clone = els.svg.cloneNode(true);
-  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  clone.insertAdjacentHTML("afterbegin", `<style>
-    .edge{stroke-linecap:round}.node{stroke:#334155;stroke-width:2}.node.active{stroke:#b45309;stroke-width:3}
-    .nodeLabel{font:700 12px sans-serif;fill:#1f2937;paint-order:stroke;stroke:#fff;stroke-width:4px}
-  </style>`);
-  downloadText("spinner_network_figure.svg", new XMLSerializer().serializeToString(clone), "image/svg+xml;charset=utf-8");
+// --- Publication-quality figure export ------------------------------------
+// Builds a self-contained figure: the FULL network (fit to frame, culling off),
+// baked-in node-size and edge legends, an optional title, and a caption footer
+// carrying provenance (engine versions + iterations + date) and the citation.
+// Exports vector SVG or a high-resolution PNG. See docs/METHODS.md.
+
+function svgEsc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
+
+function figureProvenanceLine() {
+  const p = state.data && state.data.summary && state.data.summary.provenance;
+  const bits = [];
+  if (p && p.versions) bits.push(`SPINNER ${p.versions.spinner} · WIPER ${p.versions.wiper} · WINNER ${p.versions.winner}`);
+  const it = p && p.wiper2 && p.wiper2.iterations;
+  if (it != null) bits.push(`${it} iterations`);
+  bits.push(new Date().toISOString().slice(0, 10));
+  return bits.join("  ·  ");
+}
+
+const FIGURE_CITATION_LINE =
+  "Edges: WIPER (Yue 2019, doi:10.1007/s40484-019-0180-y) · Nodes: WINNER (Nguyen 2022, doi:10.3389/fdata.2022.1016606)";
+
+// Fit every active node into the 900×620 frame with culling off, draw, run fn,
+// then restore the user's exact view. drawNetwork() is synchronous, so the user
+// never sees the temporary frame.
+function withFitAllView(fn) {
+  const saved = {
+    zoom: state.zoom, panX: state.panX, panY: state.panY,
+    cull: els.cullOffscreen ? els.cullOffscreen.checked : null,
+  };
+  const ids = activeNodeIds();
+  const pts = [];
+  ids.forEach((id) => { const p = state.positions.get(id); if (p) pts.push(p); });
+  if (pts.length) {
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const spanX = Math.max(1, maxX - minX), spanY = Math.max(1, maxY - minY);
+    const pad = 70;
+    const availW = 900 - 2 * pad, availH = 620 - 2 * pad;
+    state.zoom = Math.min(availW / spanX, availH / spanY, 3);
+    state.panX = pad + availW / 2 - ((minX + maxX) / 2) * state.zoom;
+    state.panY = pad + availH / 2 - ((minY + maxY) / 2) * state.zoom;
+  }
+  if (els.cullOffscreen) els.cullOffscreen.checked = false;
+  drawNetwork();
+  try {
+    return fn();
+  } finally {
+    state.zoom = saved.zoom; state.panX = saved.panX; state.panY = saved.panY;
+    if (els.cullOffscreen && saved.cull !== null) els.cullOffscreen.checked = saved.cull;
+    drawNetwork();
+  }
+}
+
+function figureLegendsMarkup() {
+  const nodeIds = activeNodeIds();
+  const edgeIds = activeEdgeIds(nodeIds);
+  const nodes = state.data.nodes.filter((n) => nodeIds.has(n.id));
+  const edges = state.data.edges.filter((e) => edgeIds.has(e.id));
+  if (!nodes.length) return "";
+  const [edgeMin, edgeMax] = range(edges, scaledEdgeValue);
+  const [nodeSizeMin, nodeSizeMax] = range(nodes, nodeSizeValue);
+  const [minRadius, maxRadius] = nodeRadiusBounds();
+  const legendScale = Math.min(1, 15 / Math.max(1, maxRadius));
+  const r1 = Math.max(2.5, minRadius * legendScale);
+  const r2 = Math.max(r1 + 1.5, maxRadius * legendScale);
+  const nodeScaleText = state.nodeScale === "log" ? "log₂ scale" : "linear scale";
+  const edgeScaleText = state.edgeScale === "log" ? "log₂ scale" : "linear scale";
+  const haveEdge = finiteValues(edges, scaledEdgeValue).length > 0;
+  const edgeVals = [0, 0.5, 1].map((t) => edgeMin + (edgeMax - edgeMin) * t);
+  const cardW = 248, cardH = 172;
+  const edgeSeg = haveEdge
+    ? [0, 0.5, 1].map((t, i) => `<line x1="${16 + i * 70}" y1="132" x2="${58 + i * 70}" y2="132" stroke="${colorFor(t)}" stroke-width="${edgeStrokeWidth(t)}" stroke-linecap="round"/>`).join("")
+      + `<text class="legText" x="16" y="150">${svgEsc(fmt(edgeVals[0]))}</text>`
+      + `<text class="legText" x="128" y="150" text-anchor="middle">${svgEsc(fmt(edgeVals[1]))}</text>`
+      + `<text class="legText" x="${cardW - 16}" y="150" text-anchor="end">${svgEsc(fmt(edgeVals[2]))}</text>`
+    : `<text class="legText" x="16" y="134">${svgEsc(metricLabel())}: no scores for this network</text>`;
+  return `
+  <g class="figLegend">
+    <rect x="0" y="0" width="${cardW}" height="${cardH}" rx="10" class="legCard"/>
+    <text class="legTitle" x="16" y="22">Node size = final WINNER</text>
+    <circle cx="${20 + r2}" cy="50" r="${r1}" class="legNode"/>
+    <circle cx="${20 + 2 * r2 + 30}" cy="50" r="${r2}" class="legNode"/>
+    <text class="legText" x="16" y="80">${svgEsc(fmt(nodeSizeMin))}</text>
+    <text class="legText" x="${cardW - 16}" y="80" text-anchor="end">${svgEsc(fmt(nodeSizeMax))}</text>
+    <line x1="14" y1="94" x2="${cardW - 14}" y2="94" class="legRule"/>
+    <text class="legTitle" x="16" y="116">${svgEsc(edgeLegendLabel())}</text>
+    ${edgeSeg}
+    <text class="legMuted" x="16" y="${cardH - 8}">Node ${nodeScaleText} · edge ${edgeScaleText}</text>
+  </g>`;
+}
+
+function buildFigureSvg(opts) {
+  const title = (opts.title || "").trim();
+  const includeMeta = opts.legends !== false;
+  const bg = opts.background === "transparent" ? "none" : "#ffffff";
+  const titleH = title ? 52 : 14;
+  const netH = 620;
+  const capH = includeMeta ? 54 : 12;
+  const W = 900;
+  const H = titleH + netH + capH;
+
+  const vp = els.svg.querySelector("g"); // viewport group: edges + nodes, fit transform baked in
+  const networkMarkup = vp ? new XMLSerializer().serializeToString(vp) : "";
+
+  const titleMarkup = title
+    ? `<text class="figTitle" x="${W / 2}" y="${titleH - 18}" text-anchor="middle">${svgEsc(title)}</text>`
+    : "";
+  const legends = includeMeta ? `<g transform="translate(16 ${titleH + netH - 172 - 16})">${figureLegendsMarkup()}</g>` : "";
+  const caption = includeMeta
+    ? `<text class="figCap" x="16" y="${titleH + netH + 22}">${svgEsc(figureProvenanceLine())}</text>`
+      + `<text class="figCapMuted" x="16" y="${titleH + netH + 40}">${svgEsc(FIGURE_CITATION_LINE)}</text>`
+    : "";
+
+  return {
+    width: W,
+    height: H,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <style>
+    .edge{stroke-linecap:round}
+    .node{stroke:#334155;stroke-width:2}.node.active{stroke:#b45309;stroke-width:3}
+    .nodeLabel{font:700 12px -apple-system,Segoe UI,Roboto,sans-serif;fill:#1f2937;paint-order:stroke;stroke:#fff;stroke-width:4px}
+    .figTitle{font:700 20px -apple-system,Segoe UI,Roboto,sans-serif;fill:#0f172a}
+    .figCap{font:400 11px -apple-system,Segoe UI,Roboto,sans-serif;fill:#475569}
+    .figCapMuted{font:400 10px -apple-system,Segoe UI,Roboto,sans-serif;fill:#94a3b8}
+    .legCard{fill:#ffffff;stroke:#e2e8f0;stroke-width:1;opacity:0.96}
+    .legTitle{font:700 12px -apple-system,Segoe UI,Roboto,sans-serif;fill:#0f172a}
+    .legText{font:400 11px -apple-system,Segoe UI,Roboto,sans-serif;fill:#334155}
+    .legMuted{font:400 10px -apple-system,Segoe UI,Roboto,sans-serif;fill:#94a3b8}
+    .legNode{fill:#475569;stroke:#334155;stroke-width:1}
+    .legRule{stroke:#e2e8f0;stroke-width:1}
+  </style>
+  <rect x="0" y="0" width="${W}" height="${H}" fill="${bg}"/>
+  ${titleMarkup}
+  <defs><clipPath id="figNetClip"><rect x="0" y="${titleH}" width="${W}" height="${netH}"/></clipPath></defs>
+  <g clip-path="url(#figNetClip)" transform="translate(0 ${titleH})">${networkMarkup}</g>
+  ${legends}
+  ${caption}
+</svg>`,
+  };
+}
+
+function downloadBlob(filename, blob) {
+  if (!blob) { addChatMessage("agent", "Figure export failed to render."); return; }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  URL.revokeObjectURL(link.href);
+  link.remove();
+}
+
+function runFigureExport(opts) {
+  if (!state.data) {
+    addChatMessage("agent", "Analyze or generate a network before exporting a figure.");
+    return;
+  }
+  const built = withFitAllView(() => buildFigureSvg(opts));
+  if (opts.format === "svg") {
+    downloadBlob("spinner_network_figure.svg", new Blob([built.svg], { type: "image/svg+xml;charset=utf-8" }));
+    return;
+  }
+  const scale = Math.max(1, Number(opts.scale) || 2);
+  const img = new Image();
+  const url = URL.createObjectURL(new Blob([built.svg], { type: "image/svg+xml;charset=utf-8" }));
+  img.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(built.width * scale);
+    canvas.height = Math.round(built.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (opts.background !== "transparent") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    canvas.toBlob((blob) => downloadBlob(`spinner_network_figure@${scale}x.png`, blob), "image/png");
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); addChatMessage("agent", "Figure export failed to rasterize."); };
+  img.src = url;
+}
+
+function openFigureDialog() {
+  if (!state.data) {
+    addChatMessage("agent", "Analyze or generate a network before exporting a figure.");
+    return;
+  }
+  const dlg = document.getElementById("figureDialog");
+  if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+  else runFigureExport({ format: "png", scale: 2, background: "white", legends: true });
+}
+
+function exportFigure() { openFigureDialog(); }
 
 function addChatMessage(role, text) {
   if (!els.chatLog) return null;
@@ -2433,6 +2657,13 @@ document.getElementById("resultTabs").addEventListener("click", (event) => {
 });
 
 els.themeToggle.addEventListener("click", toggleTheme);
+function openMethods() {
+  if (els.methodsDialog && typeof els.methodsDialog.showModal === "function") {
+    els.methodsDialog.showModal();
+  }
+}
+if (els.methodsBtn) els.methodsBtn.addEventListener("click", openMethods);
+if (els.methodsLinkInput) els.methodsLinkInput.addEventListener("click", openMethods);
 els.account.addEventListener("click", () => {
   addChatMessage("agent", "Account settings are reserved for future workspace customization.");
 });
@@ -2550,6 +2781,30 @@ els.exportExcel.addEventListener("click", exportExcel);
 els.exportMarkdown.addEventListener("click", outputNotionReport);
 els.exportWord.addEventListener("click", exportWord);
 els.exportFigure.addEventListener("click", exportFigure);
+(function wireFigureDialog() {
+  const dlg = document.getElementById("figureDialog");
+  const form = document.getElementById("figureForm");
+  const cancel = document.getElementById("figureCancel");
+  const formatSel = document.getElementById("figFormat");
+  const scaleField = document.getElementById("figScaleField");
+  if (!dlg || !form) return;
+  const syncScale = () => { if (scaleField) scaleField.style.display = formatSel && formatSel.value === "svg" ? "none" : ""; };
+  if (formatSel) formatSel.addEventListener("change", syncScale);
+  syncScale();
+  if (cancel) cancel.addEventListener("click", () => dlg.close());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const opts = {
+      title: (document.getElementById("figTitle") || {}).value || "",
+      format: formatSel ? formatSel.value : "png",
+      scale: Number((document.getElementById("figScale") || {}).value) || 2,
+      background: (document.getElementById("figBackground") || {}).value || "white",
+      legends: (document.getElementById("figLegends") || {}).checked !== false,
+    };
+    dlg.close();
+    runFigureExport(opts);
+  });
+})();
 [
   els.edgeTopN,
   els.edgeTopPercent,
