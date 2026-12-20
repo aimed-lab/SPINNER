@@ -87,6 +87,11 @@ plot uses the final WINNER score to size nodes, while the node table exposes
 initial and final WINNER values so users can see how much propagation changed
 each node's rank.
 
+> WINNER is published as Nguyen T, Yue Z, Slominski R, Welner R, Zhang J, Chen JY.
+> *WINNER: A network biology tool for biomolecular characterization and prioritization.*
+> Front Big Data. 2022;5:1016606.
+> [doi:10.3389/fdata.2022.1016606](https://doi.org/10.3389/fdata.2022.1016606)
+
 ### WIPER1 Edge Scoring
 
 WIPER1 implements the published Weighted In-Path Edge Ranking idea. It first
@@ -95,6 +100,11 @@ relationships into an edge-to-edge traversal graph, initializes edge weights
 from local edge-network support, and diffuses scores over that edge graph.
 SPINNER uses WIPER1 when users want behavior close to the original WIPER
 formulation, including optional novel edge expansion.
+
+> WIPER is published as Yue Z, Nguyen T, Zhang E, Zhang J, Chen JY.
+> *WIPER: Weighted in-Path Edge Ranking for biomolecular association networks.*
+> Quant Biol. 2019;7(4):313–326.
+> [doi:10.1007/s40484-019-0180-y](https://doi.org/10.1007/s40484-019-0180-y)
 
 ### WIPER2 Edge Scoring
 
@@ -108,6 +118,12 @@ WIPER2 is the default SPINNER edge view because it is usually easier to
 interpret for backbone discovery: high-ranking edges are those that carry
 more optimal-path flow, bridge high-confidence neighborhoods, or repeatedly
 appear in path-supported explanations.
+
+WIPER2 is a SPINNER path-aware extension of the WIPER idea (cite the WIPER
+paper above). Its current scientific caveats — the barbell co-path-degree-0
+ranking scale, failures on weights within ~1e-12 of 1, and the p-value branch —
+are recorded in [`docs/METHODS.md`](docs/METHODS.md#known-limitations) and
+[`docs/SCIENTIFIC_INTEGRITY_REPORT.md`](docs/SCIENTIFIC_INTEGRITY_REPORT.md).
 
 ## Run Locally
 
@@ -207,6 +223,35 @@ The response has `nodes`, `edges`, and a `summary` carrying
 graphs where an engine is skipped, a `summary.warnings` array — the request
 still returns `200` with raw edges plus whatever scored. Full schema in
 [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
+## Citation & References
+
+If you use SPINNER in your research, please cite the methods it builds on. There
+is no separate SPINNER publication yet; cite SPINNER as software (this
+repository) together with the WIPER and WINNER papers.
+
+**Edge ranking — WIPER (and the WIPER2 path-aware extension):**
+> Yue Z, Nguyen T, Zhang E, Zhang J, Chen JY. *WIPER: Weighted in-Path Edge
+> Ranking for biomolecular association networks.* Quantitative Biology.
+> 2019;7(4):313–326. [doi:10.1007/s40484-019-0180-y](https://doi.org/10.1007/s40484-019-0180-y)
+> · [PubMed 38525413](https://pubmed.ncbi.nlm.nih.gov/38525413/)
+
+**Node prioritization — WINNER:**
+> Nguyen T, Yue Z, Slominski R, Welner R, Zhang J, Chen JY. *WINNER: A network
+> biology tool for biomolecular characterization and prioritization.* Frontiers
+> in Big Data. 2022;5:1016606. [doi:10.3389/fdata.2022.1016606](https://doi.org/10.3389/fdata.2022.1016606)
+> · [PMC9672476](https://pmc.ncbi.nlm.nih.gov/articles/PMC9672476/)
+
+**Network layout — DEMA** (the "DEMA" layout option):
+> Weng Z, Yue Z, Zhu Y, Chen JY. *DEMA: a distance-bounded energy-field
+> minimization algorithm to model and layout biomolecular networks with
+> quantitative features.* Bioinformatics. 2022;38(Suppl 1):i359–i368.
+> [doi:10.1093/bioinformatics/btac261](https://doi.org/10.1093/bioinformatics/btac261)
+
+Source and docs: [`aimed-lab/WIPER`](https://github.com/aimed-lab/WIPER),
+[`aimed-lab/WINNER`](https://github.com/aimed-lab/WINNER),
+and the lab's tool docs at <https://aimed-lab.github.io/docs/>.
+A machine-readable citation is in [`CITATION.cff`](CITATION.cff).
 
 ## License
 

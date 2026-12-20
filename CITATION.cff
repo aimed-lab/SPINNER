@@ -1,0 +1,86 @@
+cff-version: 1.2.0
+message: >-
+  If you use SPINNER, please cite the software (this repository) together with
+  the WIPER and WINNER method papers below.
+title: "SPINNER: an interactive workbench for WIPER edge ranking and WINNER node scoring"
+abstract: >-
+  SPINNER is an interactive web application for constructing, refining, ranking,
+  and exporting protein-interaction networks. It is the integration layer around
+  the WIPER1/WIPER2 edge-ranking algorithms and the WINNER node-scoring method,
+  with a DEMA network layout. There is no separate SPINNER publication yet; cite
+  it as software alongside the method papers.
+type: software
+authors:
+  - family-names: Chen
+    given-names: Jake Y.
+    affiliation: "AIMED Lab, University of Alabama at Birmingham"
+  - name: "The AIMED Lab"
+repository-code: "https://github.com/aimed-lab/SPINNER"
+url: "https://spinner.aimed-lab.org"
+license-url: "https://github.com/aimed-lab/SPINNER/blob/main/LICENSE"
+keywords:
+  - network biology
+  - protein-protein interaction
+  - edge ranking
+  - node prioritization
+  - WIPER
+  - WINNER
+references:
+  - type: article
+    title: "WIPER: Weighted in-Path Edge Ranking for biomolecular association networks"
+    authors:
+      - family-names: Yue
+        given-names: Zongliang
+      - family-names: Nguyen
+        given-names: Thanh
+      - family-names: Zhang
+        given-names: Eric
+      - family-names: Zhang
+        given-names: Jianyi
+      - family-names: Chen
+        given-names: Jake Y.
+    journal: "Quantitative Biology"
+    year: 2019
+    volume: 7
+    issue: 4
+    start: 313
+    end: 326
+    doi: "10.1007/s40484-019-0180-y"
+  - type: article
+    title: "WINNER: A network biology tool for biomolecular characterization and prioritization"
+    authors:
+      - family-names: Nguyen
+        given-names: Thanh
+      - family-names: Yue
+        given-names: Zongliang
+      - family-names: Slominski
+        given-names: Radomir
+      - family-names: Welner
+        given-names: Robert
+      - family-names: Zhang
+        given-names: Jianyi
+      - family-names: Chen
+        given-names: Jake Y.
+    journal: "Frontiers in Big Data"
+    year: 2022
+    volume: 5
+    start: 1016606
+    doi: "10.3389/fdata.2022.1016606"
+  - type: article
+    title: "DEMA: a distance-bounded energy-field minimization algorithm to model and layout biomolecular networks with quantitative features"
+    authors:
+      - family-names: Weng
+        given-names: Zhenyu
+      - family-names: Yue
+        given-names: Zongliang
+      - family-names: Zhu
+        given-names: Yuesheng
+      - family-names: Chen
+        given-names: Jake Y.
+    journal: "Bioinformatics"
+    year: 2022
+    volume: 38
+    issue: "Suppl 1"
+    start: i359
+    end: i368
+    doi: "10.1093/bioinformatics/btac261"

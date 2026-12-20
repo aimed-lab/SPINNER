@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.148 - 2026-12-20
+
+Clarity, publication-quality figures, and references to the original papers.
+
+- **Easier to follow.** The edge-list input now states the data contract up
+  front (weights are interaction probabilities, `0 < w < 1`; threshold PPI data
+  before analysis). Rejected input is shown in a legible, line-numbered error
+  block instead of a single run-on status line. A new **Methods & citations**
+  dialog (ⓘ in the header, and a link under the input) explains the
+  Build→Score→Explore→Export flow, WIPER1 / WIPER2 / WINNER / DEMA in one line
+  each, the weight rule, and the paper DOIs.
+- **Publication-quality figure export.** "Export figure" now opens a dialog:
+  PNG (1×/2×/4×) or vector SVG, white or transparent background, and an optional
+  title. The figure is self-contained — it fits the whole network (culling off),
+  bakes in the node-size (WINNER) and edge (selected metric) legends, and adds a
+  caption footer with provenance (engine versions + iterations + date) and the
+  WIPER/WINNER citation. The live view is restored unchanged after export.
+- **References.** README cites WIPER (Yue et al. 2019), WINNER (Nguyen et al.
+  2022) and DEMA (Weng et al. 2022) inline and in a new Citation section; added
+  `CITATION.cff` and `docs/METHODS.md` (pipeline, data contract, known
+  limitations). DOIs verified via PubMed.
+
 ## 1.147 - 2026-12-20
 
 Scientific-integrity fixes in the SPINNER integration layer. WIPER1, WIPER2

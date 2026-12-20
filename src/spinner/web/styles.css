@@ -2556,3 +2556,104 @@ sdd-site-footer:not(:defined) a { margin-right: 16px; color: inherit; }
   .resultsPanel.collapsed { bottom: var(--sdd-footer-h, 0px); }
   .assistantFab { bottom: calc(22px + var(--sdd-footer-h, 0px)); }
 }
+
+/* --- B1: input helper, inline errors, Methods & citations dialog --- */
+.inputHint {
+  margin: 0.4rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.inputHint code {
+  font-size: 0.72rem;
+  background: var(--surface-3);
+  border-radius: 4px;
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.linkButton {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.linkButton:hover { opacity: 0.85; }
+.inputError {
+  margin: 0.45rem 0 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--bad);
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+  color: var(--ink);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  max-height: 11rem;
+  overflow: auto;
+}
+.inputError .inputErrorTitle {
+  font-weight: 700;
+  color: var(--bad);
+  margin: 0 0 0.3rem;
+}
+.inputError ul { margin: 0; padding-left: 1.05rem; }
+.inputError li { margin: 0.12rem 0; }
+
+.methodsDialog {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0;
+  max-width: 540px;
+  width: calc(100vw - 2rem);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+.methodsDialog::backdrop { background: rgba(10, 12, 18, 0.45); }
+.methodsDialogInner { padding: 1.1rem 1.25rem 1.3rem; }
+.methodsDialogHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+.methodsDialogHead h2 { font-size: 1.05rem; margin: 0; }
+.methodsClose {
+  background: none;
+  border: none;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+.methodsClose:hover { color: var(--ink); }
+.methodsDialog h3 { font-size: 0.8rem; margin: 0.9rem 0 0.3rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.methodsDialog p { margin: 0.5rem 0; font-size: 0.82rem; line-height: 1.5; }
+.methodsList, .methodsRefs { margin: 0.4rem 0; padding-left: 1.15rem; font-size: 0.8rem; line-height: 1.5; }
+.methodsList li, .methodsRefs li { margin: 0.2rem 0; }
+.methodsDialog code { background: var(--surface-3); border-radius: 4px; padding: 0 3px; white-space: nowrap; }
+.methodsDialog a { color: var(--accent); }
+
+/* --- B2: export figure dialog --- */
+.figureDialog .methodsDialogInner { display: flex; flex-direction: column; gap: 0.7rem; }
+.figField { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.76rem; color: var(--muted); }
+.figField input[type="text"], .figField select {
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0.4rem 0.5rem;
+}
+.figRow { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.figRow .figField { flex: 1 1 8rem; }
+.figCheck { display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: var(--ink); }
+.figActions { display: flex; justify-content: flex-end; margin-top: 0.3rem; }
+.figActions .railAction.primary { width: auto; padding: 0.45rem 1.1rem; }
