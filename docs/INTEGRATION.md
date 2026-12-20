@@ -20,8 +20,49 @@ deep-link or API call is stateless.
 ## Edge-list format
 
 A tab-, comma-, or whitespace-delimited list. Columns: `node1`, `node2`,
-`weight`, where weight is a probability-like score in `[0, 1]`. A header row is
-optional and auto-detected. Lines starting with `#` are ignored.
+`weight`, where weight is the interaction probability, **strictly between 0
+and 1** (`0 < weight < 1`; exactly 0 or 1 is not a valid probability of
+interaction and is rejected). A header row is
+optional: the first line is a header only if its weight field is not a number,
+not a missing-value marker (`NA`, `null`, …) and does not start like a number
+(`0.9x`, `0,9`); a detected header is always reported in `summary.notices`.
+Lines starting with `#` and a leading UTF-8 BOM are
+ignored. Node identifiers are kept verbatim (`007` stays `007`); extra columns
+are ignored.
+
+Input is validated, never coerced. The request is rejected with `400` and the
+offending line numbers if any line has fewer than three fields, a weight that
+is not a finite number, a weight that is not strictly between 0 and 1, or if
+the same pair is listed twice with different weights. Self-loops and repeated
+identical pairs are accepted and reported in `summary.input` and
+`summary.warnings`.
+
+### Prepare the network: apply a confidence threshold first
+
+A weight of 0 means no probability of interaction, and in real data almost
+nothing is exactly 0. Filter your PPI data with a confidence threshold
+**before** sending it to SPINNER, for example keeping only edges with
+weight ≥ 0.5 (lab guidance from Prof. Chen). Choose the threshold for your
+study and report it with your results. SPINNER does not filter or threshold
+edges itself; if zero-weight edges are submitted, the request is rejected with
+their line numbers and this recommendation.
+
+```python
+import pandas as pd
+
+edges = pd.read_csv("ppi.tsv", sep="\t")            # node1, node2, weight
+edges = edges[edges["weight"] >= 0.5]               # confidence threshold
+edges.to_csv("ppi_thresholded.tsv", sep="\t", index=False)
+```
+
+```bash
+# Same filter with awk, keeping a header line if present
+awk -F'\t' 'NR==1 && $3 !~ /^[0-9.]/ {print; next} $3 >= 0.5' ppi.tsv > ppi_thresholded.tsv
+```
+
+Weights of exactly 1 are also rejected (probabilities must be below 1); if
+your source caps confidence at 1, use the source's own scale (e.g. STRING's
+combined score / 1000 gives at most 0.999).
 
 ```tsv
 node1	node2	weight
@@ -238,21 +279,39 @@ Notes:
   (see graceful degradation below). `rawWeight` / `rawRank` are always present.
 - `score` is the final UFC; `weight` is the final probabilistic W. `ufc0` /
   `w0` are the initial values; `rank` is the competition rank.
-- `wiper2` adds path-flow fields: `pathLoad`, `coPathDegree`, `pairCount`.
+- `wiper2` adds path-flow fields: `pathLoad`, `coPathDegree`, `pairCount`,
+  `copathIsolated` and `comparable`. `comparable: false` (with a `note`) marks
+  an edge that carries shortest-path flow but shares no shortest path with any
+  other edge: WIPER2 keeps its path load as its score while other edges start
+  from the WINNER `wdeg²/deg` score, so its WIPER2 rank is not directly
+  comparable. Scores are always reported exactly as the engine returns them.
+- `summary.input` describes what was read: `header`, and `{count, items}`
+  listings (at most 50 items each) of `selfLoopsExcluded`,
+  `repeatedIdenticalPairs` and `nearUnitWeightEdges` (weights below 1 but so
+  close to it that a there-and-back step costs less than WIPER2's tie
+  tolerance, e.g. 0.99999999999999).
+- `summary.notices` (array of strings) reports how the input was read, e.g.
+  that line 1 was taken as a column header. Notices are informational;
+  `summary.warnings` are caveats about the results.
+- `summary.provenance` records the engine versions and every parameter used
+  (σ, iterations, tie tolerance, path cap, …) so results can be reproduced.
 
 ### Graceful degradation on dense graphs
 
 Dense or heavily tied-weight graphs can overwhelm WIPER's shortest-path
-enumeration (surfacing as a `RuntimeError`, or a numpy `MemoryError` /
-`OverflowError` from an exploded intermediate array). Rather than failing the
-whole request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and
-guards each. When an engine is skipped:
+enumeration (more than `maxPathsPerPair` tied paths for a pair, memory, or the
+recursion limit). WIPER2 also often fails on networks that contain an edge
+whose weight is within about 1e-12 of 1 (a known engine limitation; whether
+it fails depends on the network and node order). Exactly 1.0 is rejected as
+input. Rather than failing the whole
+request, SPINNER scores WIPER1, WIPER2, and WINNER **independently** and guards
+each. When an engine is not computed, **no approximate values are substituted**:
 
 - the request still returns `200` with raw edges plus whatever scored;
 - the skipped engine's per-edge object is `null`;
 - `summary.wiper1Available` / `wiper2Available` / `winnerAvailable` flag what
   ran;
-- `summary.warnings` (array of strings) explains what was skipped and why.
+- `summary.warnings` (array of strings) states the actual cause.
 
 ```jsonc
 {
@@ -261,22 +320,32 @@ guards each. When an engine is skipped:
     "wiper2Available": false,
     "winnerAvailable": true,
     "warnings": [
-      "WIPER1 skipped — ran out of memory enumerating tied shortest paths. …",
-      "WIPER2 skipped — ran out of memory enumerating tied shortest paths. …"
+      "WIPER1 not computed — ran out of memory. No approximate values are substituted.",
+      "WIPER2 not computed — at least one node pair has more than max_paths_per_pair=1024 tied shortest paths. No approximate values are substituted."
     ]
   }
 }
 ```
 
-To reduce the chance of skipping, send a sparser subnetwork, break tied edge
-weights, or lower `maxPathsPerPair`. When consuming results, treat `wiper1` /
-`wiper2` as optional and fall back to `rawWeight` (the explorer UI does this
-automatically).
+If WIPER2 hits the tied-path cap on a network without near-1.0 weights, a
+higher `maxPathsPerPair` lets it enumerate more paths (at more cost); with
+near-1.0 weights the warning says that raising the cap will not help. (The
+explorer UI always uses the default cap of 1024.) Do not alter edge
+weights to break ties: that changes the network being analysed. When consuming
+results, treat `wiper1` / `wiper2` as optional; an absent score means "not
+computed", never zero. The explorer follows the same rule: a missing engine
+score is shown as missing (never replaced by the raw weight), and if an engine
+was not computed for the whole network the view switches to the labelled Raw
+metric with a notice, and the trip planner never routes through an edge that
+has no positive value in the selected mode (no default probability).
 
 ### Errors (`400`)
 
-Invalid input (empty edge list, unparseable body) returns `400` with
-`{ "error": "<message>" }`. A skipped engine on a valid graph is **not** an
+Invalid input (empty edge list, unparseable body, or any validation failure
+listed under *Edge-list format*) returns `400` with `{ "error": "<message>" }`
+naming the offending lines. The explorer shows that error; it never renders
+locally invented scores (a former client-side fallback that did so on any
+non-`200` response has been removed). A skipped engine on a valid graph is **not** an
 error — that path returns `200` with warnings as above.
 
 ---

@@ -60,8 +60,11 @@ force-directed and organic alternatives in the browser.
 - Sticky-header results tables with **Edges** / **Nodes** tabs, monospace numerals, row filter, and a left indigo bar on the selected row.
 - Export to TSV (shown network, edge table, node table), SVG visualization, Geneterrain, Notion (.md), Word-ready (.doc), and Excel-readable (.xls).
 
-### Reliability
-- Client-side `/api/analyze` fallback synthesizes plausible WIPER1 / WIPER2 / path-load values when the Python backend is unreachable, so static previews still render a network.
+### Scientific integrity
+- Every score shown comes from the real WIPER1 / WIPER2 / WINNER engines, passed through unmodified. A missing score is shown as missing, never replaced by the raw weight. If the backend is unreachable or rejects a request, the explorer shows the error and clears old results; it never invents scores.
+- Edge lists are validated, not coerced: non-numeric or out-of-range weights, missing columns and conflicting duplicate pairs are rejected with line numbers. Node IDs are kept verbatim.
+- Engine failures are reported with their real cause and nothing is substituted. Each response records engine versions and parameters (`summary.provenance`).
+- WIPER2 edges that carry path flow but share no shortest path with another edge are flagged `comparable: false`. See [`docs/SCIENTIFIC_INTEGRITY_REPORT.md`](docs/SCIENTIFIC_INTEGRITY_REPORT.md).
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes (current: 1.110).
 
@@ -124,7 +127,9 @@ python -m pip install -e .
 
 ## Input Format
 
-SPINNER expects a tab, comma, or whitespace-delimited edge list. The first two columns are node identifiers and the third column is an edge weight in `[0, 1]`.
+SPINNER expects a tab, comma, or whitespace-delimited edge list. The first two columns are node identifiers and the third column is the interaction probability, strictly between 0 and 1 (`0 < weight < 1`; 0 and 1 are not valid). Invalid lines are rejected with their line numbers rather than coerced; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md#edge-list-format).
+
+A weight of 0 means no probability of interaction. Apply a confidence threshold to your PPI data before analysis (for example, keep edges with weight ≥ 0.5) and report the threshold you used; SPINNER does not filter edges itself. See [Prepare the network](docs/INTEGRATION.md#prepare-the-network-apply-a-confidence-threshold-first).
 
 ```tsv
 node1 node2 weight

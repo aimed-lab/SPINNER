@@ -245,6 +245,7 @@ class handler(BaseHTTPRequestHandler):
                 iterations=int(payload.get("iterations", 80)),
                 include_novel=bool(payload.get("includeNovel", False)),
                 device=str(payload.get("device", "cpu")),
+                max_paths_per_pair=int(payload.get("maxPathsPerPair", 1024)),
             )
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)}, headers)
