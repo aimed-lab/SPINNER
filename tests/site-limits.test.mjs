@@ -1,4 +1,4 @@
-// Tests for the SDD site limits and the bot rule (lib/site-limits.mjs, middleware.js).
+// Tests for the SDD site limits and the bot rule (middleware.js).
 // Run: node --test tests/   (tests/test_site_limits_js.py runs this from pytest when node is there)
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,8 +15,9 @@ import {
   syncSiteLimits,
   tooManyRequests,
   visitorKey,
-} from "../lib/site-limits.mjs";
-import middleware, { hasDeveloperKey } from "../middleware.js";
+  hasDeveloperKey,
+} from "../middleware.js";
+import middleware from "../middleware.js";
 
 const H = (o = {}) => new Headers(o);
 const CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";

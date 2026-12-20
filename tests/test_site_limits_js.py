@@ -1,7 +1,7 @@
 """Runs the site-limits tests (tests/site-limits.test.mjs) under pytest.
 
 The SDD site limits and the bot rule run in Vercel Routing Middleware
-(middleware.js, lib/site-limits.mjs), which is JavaScript; its tests use Node's
+(middleware.js), which is JavaScript; its tests use Node's
 built-in test runner and need nothing installed. Skipped where Node 20+ is not
 on PATH.
 """

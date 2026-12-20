@@ -228,8 +228,8 @@ spinner.smartdrugdiscovery.org follows the limits every SmartDrugDiscovery
   [`DEPLOY.md`](DEPLOY.md)) are neither limited nor refused as automated, so
   pipelines and partner apps call `/api/analyze` with their key.
 
-The rules run in Vercel Routing Middleware (`middleware.js`, with the logic in
-`lib/site-limits.mjs`) in front of both the pages and the API. Running SPINNER
+The rules run in Vercel Routing Middleware (`middleware.js`, one self-contained
+file) in front of both the pages and the API. Running SPINNER
 locally (`spinner-web`) is not limited.
 
 ## License

@@ -30,7 +30,7 @@ just unlimited.
   project env vars. (Rate limiting turns on automatically once they are present.)
 
 ## 2b. SDD site limits (Routing Middleware)
-`middleware.js` (logic in `lib/site-limits.mjs`) runs on Vercel before every
+`middleware.js` (self-contained, no imports) runs on Vercel before every
 page and API call. With no settings it already holds everyone to the free cap,
 counted on each server instance. To count across instances with SDD Console
 (and to honour each level's cap set there), add the app's SDD Console service

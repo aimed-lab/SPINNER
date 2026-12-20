@@ -14,7 +14,7 @@ SmartDrugDiscovery site limits, and no automated visitors.
   `robots.txt` and icons; link previews (Slack, LinkedIn, X...) still work, 100
   an hour per service. A new `robots.txt` says the same. Calls with a valid
   developer key are neither refused nor counted.
-- Runs in Vercel Routing Middleware (`middleware.js`, `lib/site-limits.mjs`),
+- Runs in Vercel Routing Middleware (`middleware.js`, one self-contained file),
   counted with SDD Console when `SDD_CONSOLE_CLIENT_ID` /
   `SDD_CONSOLE_CLIENT_SECRET` are set, otherwise on each instance at the free
   cap. `SDD_SITE_LIMITS=off` turns it off. See `DEPLOY.md`, step 2b.
