@@ -25,6 +25,31 @@ just unlimited.
 - That auto-injects `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` as
   project env vars. (Rate limiting turns on automatically once they are present.)
 
+## 2b. SDD site limits — PARKED (commercial smartdrugdiscovery.org only)
+This branch (`feat/sdd-site-limits`, **not merged to `main`**) adds
+`middleware.js`: the SmartDrugDiscovery access layer (tiered caps via SDD Console
++ a bot rule that 403s automated visitors beyond the home page). It is
+**host-scoped**: it applies **only** to SDD hosts (default
+`spinner.smartdrugdiscovery.org`) and leaves `spinner.aimed-lab.org` — and every
+other host — open and untouched, so the academic site is never affected even on
+the shared project. It is safe to deploy only when you actually want the
+commercial site tiered; otherwise leave it on this branch.
+
+When you do turn it on (ideally in a **separate Vercel project** for
+`smartdrugdiscovery.org`, or on the shared project since it is host-scoped):
+```bash
+vercel env add SDD_CONSOLE_CLIENT_ID production       # the spinner service client (Keycloak, sdd realm)
+vercel env add SDD_CONSOLE_CLIENT_SECRET production
+vercel env add SDD_RATE_SECRET production             # random 32+ chars; visitors' addresses are hashed with it
+```
+Optional: `SDD_LIMITED_HOSTS` (comma-separated exact hostnames, to change which
+hosts are limited), `SDD_CONSOLE_URL` (default
+https://console.smartdrugdiscovery.org), `SDD_AUTH_ISSUER`. With no Console
+credentials the free cap still holds, counted per instance (never unlimited).
+`SDD_SITE_LIMITS=off` turns the middleware off entirely. The middleware also
+reads `SPINNER_API_KEYS` / `SPINNER_API_KEYS_<NAME>`, so a keyed call is neither
+refused nor counted. `robots.txt` is served by the middleware, host-scoped.
+
 ## 3. Issue developer API keys (lab members + smartdrugdiscovery.org partners)
 Generate one key per person/partner:
 ```bash
