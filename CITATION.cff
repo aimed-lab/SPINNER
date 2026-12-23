@@ -17,6 +17,7 @@ authors:
   - name: "The AIMED Lab"
 repository-code: "https://github.com/aimed-lab/SPINNER"
 url: "https://spinner.aimed-lab.org"
+license: PolyForm-Noncommercial-1.0.0
 license-url: "https://github.com/aimed-lab/SPINNER/blob/main/LICENSE"
 keywords:
   - network biology
