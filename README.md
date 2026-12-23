@@ -21,6 +21,33 @@ The default network layout follows the DEMA distance-bounded energy-field
 style from [`aimed-lab/DEMA`](https://github.com/aimed-lab/DEMA), with local
 force-directed and organic alternatives in the browser.
 
+## Quick start
+
+**Try it now — no install:** **<https://spinner.aimed-lab.org>**. A demo
+network loads on first paint; replace it with your own edge list and press
+analyze.
+
+**Run it locally:**
+
+```bash
+python -m pip install -e .
+spinner-web --host 127.0.0.1 --port 8765     # then open http://127.0.0.1:8765
+```
+
+**Use it in three steps:**
+
+1. **Paste an edge list** (`node1  node2  weight`, tab/comma/space-delimited)
+   or load a built-in demo. Weights are interaction probabilities, strictly
+   `0 < weight < 1` — see [Input format](#input-format).
+2. **Score and explore** — pick an edge metric (WIPER1 / WIPER2) and node sizing
+   (WINNER); pan, zoom, search, and route through the map-style explorer.
+3. **Export** — a publication-quality figure (PNG / SVG, with legends and a
+   provenance + citation caption) or the tables (TSV / Word / Excel / Notion)
+   from the toolbar.
+
+Prefer a headless call? `POST /api/analyze` returns the scores as JSON — see
+[Call the scoring API](#2-call-the-scoring-api-headless).
+
 ## Features
 
 ### Build & score
@@ -66,7 +93,7 @@ force-directed and organic alternatives in the browser.
 - Engine failures are reported with their real cause and nothing is substituted. Each response records engine versions and parameters (`summary.provenance`).
 - WIPER2 edges that carry path flow but share no shortest path with another edge are flagged `comparable: false`. See [`docs/SCIENTIFIC_INTEGRITY_REPORT.md`](docs/SCIENTIFIC_INTEGRITY_REPORT.md).
 
-See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes (current: 1.110).
+See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes.
 
 ## How SPINNER Uses WINNER and WIPER
 
