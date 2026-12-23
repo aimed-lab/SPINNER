@@ -196,6 +196,7 @@
               </div>
               <div class="explorerHeaderMeta">
                 <span class="statusBadge" data-state="ready"><span class="statusDot" aria-hidden="true"></span><span id="summary">Ready</span></span>
+                <button id="whatsnewBtn" type="button" class="versionPill" aria-label="Version and what's new" title="What's new" hidden></button>
                 <button id="methodsBtn" type="button" class="topIconButton" aria-label="Methods and citations" title="Methods &amp; citations"><span aria-hidden="true">ⓘ</span></button>
                 <button id="themeToggleBtn" type="button" class="topIconButton" aria-label="Switch to dark mode" title="Switch to dark mode"><span aria-hidden="true">☾</span></button>
                 <button id="accountBtn" type="button" class="accountButton" aria-label="Account settings" title="Account settings"><span aria-hidden="true">JY</span></button>
@@ -588,6 +589,16 @@
           <li><strong>DEMA</strong> — Weng et&nbsp;al. 2022, <em>Bioinformatics</em>. <a href="https://doi.org/10.1093/bioinformatics/btac261" target="_blank" rel="noopener">doi:10.1093/bioinformatics/btac261</a></li>
           <li>SPINNER has no separate paper yet — cite it as software (this repository).</li>
         </ul>
+      </form>
+    </dialog>
+    <dialog id="whatsnewDialog" class="methodsDialog whatsnewDialog">
+      <form method="dialog" class="methodsDialogInner">
+        <header class="methodsDialogHead">
+          <h2 id="whatsnewTitle">What's new</h2>
+          <button type="submit" class="methodsClose" aria-label="Close">×</button>
+        </header>
+        <div id="whatsnewBody" class="whatsnewBody"></div>
+        <p class="whatsnewFoot">Full history in <a href="https://github.com/aimed-lab/SPINNER/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a>.</p>
       </form>
     </dialog>
     <script src="app.js"></script>

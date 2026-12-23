@@ -730,13 +730,14 @@ class WiperWebHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = PurePosixPath(self.path.split("?", 1)[0])
         name = "index.html" if str(path) in {"/", "/index.html"} else path.name
-        if name not in {"index.html", "app.js", "styles.css"}:
+        if name not in {"index.html", "app.js", "styles.css", "whatsnew.json"}:
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
         content_type = {
             ".html": "text/html; charset=utf-8",
             ".js": "text/javascript; charset=utf-8",
             ".css": "text/css; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
         }.get(path.suffix or ".html", "application/octet-stream")
         data = resources.files("spinner").joinpath("web", name).read_bytes()
         self._send(HTTPStatus.OK, data, content_type)

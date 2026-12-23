@@ -59,6 +59,10 @@ const els = {
   methodsBtn: document.getElementById("methodsBtn"),
   methodsLinkInput: document.getElementById("methodsLinkInput"),
   methodsDialog: document.getElementById("methodsDialog"),
+  whatsnewBtn: document.getElementById("whatsnewBtn"),
+  whatsnewDialog: document.getElementById("whatsnewDialog"),
+  whatsnewBody: document.getElementById("whatsnewBody"),
+  whatsnewTitle: document.getElementById("whatsnewTitle"),
   viewSummary: document.getElementById("viewSummary"),
   svg: document.getElementById("networkSvg"),
   rows: document.getElementById("edgeRows"),
@@ -2664,6 +2668,61 @@ function openMethods() {
 }
 if (els.methodsBtn) els.methodsBtn.addEventListener("click", openMethods);
 if (els.methodsLinkInput) els.methodsLinkInput.addEventListener("click", openMethods);
+
+// --- version pill + "What's new" (from whatsnew.json, generated from CHANGELOG.md) ---
+function wnEsc(s) {
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function wnInline(escaped) {
+  // `escaped` is already HTML-escaped; add a tiny markdown subset.
+  return escaped
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+function wnRenderBody(md) {
+  const blocks = String(md || "").split(/\n\s*\n/);
+  let html = "";
+  for (const raw of blocks) {
+    const lines = raw.split("\n");
+    if (lines.some((l) => /^\s*-\s+/.test(l))) {
+      const items = [];
+      for (const line of lines) {
+        if (/^\s*-\s+/.test(line)) items.push(line.replace(/^\s*-\s+/, ""));
+        else if (items.length) items[items.length - 1] += " " + line.trim();
+      }
+      html += "<ul>" + items.map((it) => `<li>${wnInline(wnEsc(it))}</li>`).join("") + "</ul>";
+    } else {
+      const text = lines.map((l) => l.trim()).join(" ").trim();
+      if (text) html += `<p>${wnInline(wnEsc(text))}</p>`;
+    }
+  }
+  return html;
+}
+function renderWhatsNew(data) {
+  if (els.whatsnewTitle && data.version) els.whatsnewTitle.textContent = `What's new — v${data.version}`;
+  if (!els.whatsnewBody) return;
+  els.whatsnewBody.innerHTML = (data.entries || [])
+    .map((e) => `<section class="wnEntry"><div class="wnHead"><span class="wnVer">v${wnEsc(e.version)}</span><span class="wnDate">${wnEsc(e.date)}</span></div><div class="wnBody">${wnRenderBody(e.body)}</div></section>`)
+    .join("");
+}
+function openWhatsNew() {
+  if (els.whatsnewDialog && typeof els.whatsnewDialog.showModal === "function") els.whatsnewDialog.showModal();
+}
+(function loadWhatsNew() {
+  fetch("whatsnew.json", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (!data || !data.version) return;
+      if (els.whatsnewBtn) {
+        els.whatsnewBtn.textContent = "v" + data.version;
+        els.whatsnewBtn.title = `Version ${data.version}${data.date ? " · " + data.date : ""} — what's new`;
+        els.whatsnewBtn.hidden = false;
+        els.whatsnewBtn.addEventListener("click", openWhatsNew);
+      }
+      renderWhatsNew(data);
+    })
+    .catch(() => {});
+})();
 els.account.addEventListener("click", () => {
   addChatMessage("agent", "Account settings are reserved for future workspace customization.");
 });
