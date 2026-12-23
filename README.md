@@ -255,9 +255,14 @@ A machine-readable citation is in [`CITATION.cff`](CITATION.cff).
 
 ## License
 
-SPINNER is free for non-commercial research, education, evaluation, and
-academic use. Commercial use requires a separate written license from Dr. Jake
-Chen or another authorized copyright holder. See
-[`LICENSE`](LICENSE). SPINNER imports the WINNER Python package and the WIPER
-package; the WINNER Python port and WIPER2 path-aware edge-ranking variant use
-matching non-commercial terms.
+SPINNER is licensed under the **[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)**
+(SPDX: `PolyForm-Noncommercial-1.0.0`), Copyright © 2026 Jake Y. Chen. It is free
+for any **non-commercial** purpose — research, education, evaluation, and
+academic use. **Commercial use requires a separate written license** from the
+copyright holder. See [`LICENSE`](LICENSE).
+
+**Required attribution and citation.** Any publication, presentation, or other
+public work that uses SPINNER or results derived from it must acknowledge SPINNER
+and cite the WIPER and WINNER papers (see [Citation & References](#citation--references)).
+This is a condition of the license (the `Required Notice:` lines in [`LICENSE`](LICENSE))
+and a machine-readable record is in [`CITATION.cff`](CITATION.cff).
