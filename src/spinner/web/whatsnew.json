@@ -1,0 +1,67 @@
+{
+ "version": "1.149",
+ "date": "2026-12-23",
+ "generated": "2026-12-23",
+ "entries": [
+  {
+   "version": "1.149",
+   "date": "2026-12-23",
+   "body": "In-app version and \"What's new\".\n\n- **Version pill.** The current version and release date now show in the header\n  (`v1.149`); hover for the date. Previously the version was only in exported\n  figure captions and the API `summary.provenance`.\n- **\"What's new\" dialog.** Clicking the version pill opens a dialog listing the\n  recent releases with their dates and notes, and links to the full\n  `CHANGELOG.md`. It is generated from `CHANGELOG.md` (the single source of\n  truth) into `src/spinner/web/whatsnew.json` by `scripts/gen_whatsnew.py` — run\n  that script after editing the changelog.\n- Licensing note: SPINNER is now under the standard **PolyForm Noncommercial\n  License 1.0.0**; any public work that uses it must cite the WIPER and WINNER\n  papers (a `Required Notice:` in `LICENSE`)."
+  },
+  {
+   "version": "1.148",
+   "date": "2026-12-20",
+   "body": "Clarity, publication-quality figures, and references to the original papers.\n\n- **Easier to follow.** The edge-list input now states the data contract up\n  front (weights are interaction probabilities, `0 < w < 1`; threshold PPI data\n  before analysis). Rejected input is shown in a legible, line-numbered error\n  block instead of a single run-on status line. A new **Methods & citations**\n  dialog (ⓘ in the header, and a link under the input) explains the\n  Build→Score→Explore→Export flow, WIPER1 / WIPER2 / WINNER / DEMA in one line\n  each, the weight rule, and the paper DOIs.\n- **Publication-quality figure export.** \"Export figure\" now opens a dialog:\n  PNG (1×/2×/4×) or vector SVG, white or transparent background, and an optional\n  title. The figure is self-contained — it fits the whole network (culling off),\n  bakes in the node-size (WINNER) and edge (selected metric) legends, and adds a\n  caption footer with provenance (engine versions + iterations + date) and the\n  WIPER/WINNER citation. The live view is restored unchanged after export.\n- **References.** README cites WIPER (Yue et al. 2019), WINNER (Nguyen et al.\n  2022) and DEMA (Weng et al. 2022) inline and in a new Citation section; added\n  `CITATION.cff` and `docs/METHODS.md` (pipeline, data contract, known\n  limitations). DOIs verified via PubMed."
+  },
+  {
+   "version": "1.147",
+   "date": "2026-12-20",
+   "body": "Scientific-integrity fixes in the SPINNER integration layer. WIPER1, WIPER2\nand WINNER are not modified. On valid input every engine output is\nbit-identical to 1.145, except where node identifiers were previously mangled\n(e.g. `007` and `7` merged); see `docs/SCIENTIFIC_INTEGRITY_REPORT.md`.\n\n- **Removed client-side score fabrication.** `index.html` replaced\n  `window.fetch` so any failed `/api/analyze` call (backend down, `400`, `429`\n  rate limit, `5xx`) returned `200` with invented WIPER1/WIPER2/WINNER values.\n  The explorer now shows the real error.\n- **No raw weights under engine labels.** When an edge had no WIPER score\n  (engine not computed, zero-weight edge, WIPER1-only novel edge), the UI\n  showed its raw weight and raw rank labelled as the WIPER1/WIPER2 value, in\n  the canvas, details, search and \"shown network\" export. Missing scores are\n  now shown as missing; if an engine was not computed for the network the view\n  switches to the labelled Raw metric with a notice. The trip planner no\n  longer gives edges without a value a default probability of 1e-6 (which also\n  made zero-weight edges traversable); such edges are not traversable in that\n  mode. A failed analysis now clears the previous network, legends and route\n  instead of leaving its scores on screen.\n- **Input validation instead of coercion.** Non-numeric, missing, NaN/inf and\n  out-of-range weights were silently turned into `0` (dropping the edge) or\n  clipped; conflicting duplicate pairs silently kept the last weight; a\n  first edge with a number-like weight (`0.9x`) was dropped as a \"header\"\n  (detected headers are now always reported in `summary.notices`);\n  numeric-looking node IDs were\n  rewritten (`007`→`7`, `7157`→`7157.0`). These are now rejected with line\n  numbers, or kept verbatim. Self-loops and repeated identical pairs are\n  reported in `summary.input` / `summary.warnings`.\n- **Weights must be strictly between 0 and 1** (`0 < w < 1`), as interaction\n  probabilities (confirmed by Prof. Chen). Weights of exactly 0 or 1 are now\n  rejected with line numbers; previously 0 silently removed the edge from all\n  engines and 1.0 often made WIPER2 fail. The network generator keeps\n  generated weights within 0.001–0.999.\n- **Thresholding recommended before analysis.** A weight of 0 means no\n  probability of interaction, so the error for zero-weight edges now\n  recommends filtering the PPI data with a confidence threshold first (e.g.\n  weight ≥ 0.5, lab guidance). The README and integration guide explain how;\n  SPINNER itself does not filter edges.\n- **Accurate engine-failure messages.** WIPER1/WIPER2 failure messages\n  advised users to \"break tied edge weights\" (i.e. alter their data), and\n  memory/overflow errors in any engine were described as tied-path enumeration\n  problems. Each failure now states its real cause and that no values are\n  substituted. WIPER2 failures on networks with weights within about 1e-12\n  of 1, a known engine limitation, are explained, including when they surface\n  as the path-cap error.\n- **WIPER2 `comparable` flag** for edges with co-path degree 0 and positive\n  path load (the barbell ranking anomaly); scores unchanged.\n- WIPER2 path-load detail now uses the request's `maxPathsPerPair`; the Vercel\n  function forwards `maxPathsPerPair` like the local server.\n- `summary.provenance` records engine versions and parameters.\n- Validation harness in `validation/` (synthetic panel, before/after\n  comparison, reproduction scripts) and `tests/test_scientific_integrity.py`."
+  },
+  {
+   "version": "1.146",
+   "date": "2026-12-15",
+   "body": "Fixed: node names from a shared network can no longer run script in the page.\n\n- An edge's node names in the results table and in the selection details were\n  written into the page without escaping, so a network opened from a crafted\n  link (`#data=`, `#edges=`, `?edges=`) could run script in SPINNER's page.\n  They are escaped now, as node names already were elsewhere."
+  },
+  {
+   "version": "1.145",
+   "date": "2026-12-01",
+   "body": "Developer keys can also live in one variable per partner.\n\n- Besides `SPINNER_API_KEYS`, the key check now reads every variable named\n  `SPINNER_API_KEYS_<NAME>` (same `key`, `key:label` or `key:label:YYYY-MM-DD`\n  format). A partner such as SDD Targets gets `SPINNER_API_KEYS_SDD_TARGETS`, so\n  adding or revoking that partner never means retyping the shared list, which\n  Vercel cannot show once it is stored as a sensitive variable."
+  },
+  {
+   "version": "1.144",
+   "date": "2026-11-27",
+   "body": "Rate limiter also reads Vercel KV / Upstash integration env names.\n\n- Vercel's Upstash (KV) integration injects `KV_REST_API_URL` / `KV_REST_API_TOKEN`\n  (the same Upstash REST endpoint + token) rather than `UPSTASH_REDIS_REST_*`.\n  `_check_rate` now accepts either, so rate limiting turns on automatically when\n  the Upstash store is connected through Vercel. Still fails open if neither is set."
+  },
+  {
+   "version": "1.143",
+   "date": "2026-11-27",
+   "body": "Developer API keys can now carry an enforced expiry date.\n\n- A `SPINNER_API_KEYS` entry may be `key`, `key:label`, or\n  `key:label:YYYY-MM-DD`. Past the date, the key is rejected with HTTP 401\n  (`X-API-Key-Status: expired:<date>`) instead of granting unlimited access;\n  the holder can drop the header to use the open rate-limited tier, or get a\n  renewed key. A malformed date is ignored (the key keeps working) so a typo\n  can never lock everyone out. Keys with no date never expire (e.g. the owner\n  master key)."
+  },
+  {
+   "version": "1.142",
+   "date": "2026-11-27",
+   "body": "Public hosting: open + free, with rate-limited agentic access.\n\n- **Vercel deploy made real.** Added `requirements.txt` (wiper-net/winner-net,\n  pulling numpy/pandas/scipy; no numba) so the `api/analyze.py` function builds,\n  and set its memory/duration. Target: `spinner.aimed-lab.org`. See `DEPLOY.md`.\n- **Rate limiting on `POST /api/analyze`.** 100 requests/hour per client IP\n  (configurable via `SPINNER_RATE_LIMIT`); over the limit returns HTTP 429 with\n  `Retry-After`. Responses carry `X-RateLimit-Limit/Remaining/Reset`. Implemented\n  as a Redis sliding-window log (Upstash REST); a rejected request is not\n  counted, and any store error **fails open**. Disabled (open) until the Upstash\n  env vars are set, so it is never a hard dependency.\n- **Developer API keys bypass the limit.** `X-API-Key` or `Authorization: Bearer`\n  checked against a static allowlist in `SPINNER_API_KEYS` (supports `key:label`),\n  for lab members and smartdrugdiscovery.org partners."
+  },
+  {
+   "version": "1.141",
+   "date": "2026-06-11",
+   "body": "Map-first default view + fill the canvas to the bottom.\n\n- **Results table collapsed by default.** The explorer now boots map-first —\n  the Edges/Nodes table starts collapsed to its bottom bar (`click to expand`),\n  giving the network the full height. Expanding/maximizing still works as\n  before.\n- **No more bottom dead band.** The layout reserved a 56px topbar height that\n  this (topbarless) layout never renders, so the sidebar and canvas stopped\n  short of the viewport bottom. The workspace now fills the full height, and\n  the collapsed-results reserve was trimmed to match the fixed bar — the canvas\n  meets the results bar flush and the left rail extends all the way down."
+  },
+  {
+   "version": "1.140",
+   "date": "2026-06-11",
+   "body": "Fix: ~30s blank canvas on the first analysis after a cold start.\n\n- The WIPER/WINNER engines are numba-JIT-compiled; the first `/api/analyze`\n  after a server start paid a one-time ~30-40s compile, during which the\n  explorer canvas sat blank.\n- The server now **pre-compiles those kernels in a background daemon thread at\n  boot** (a tiny throwaway analysis), so the first real page load is fast\n  (~2s). The server still accepts connections immediately while warming —\n  serving is never blocked — and the warm-up is best-effort (any failure is\n  swallowed). Network-only, no behavior change."
+  },
+  {
+   "version": "1.139",
+   "date": "2026-06-11",
+   "body": "Fix: `http://localhost:<port>` served a blank page.\n\n- The server bound IPv4 `127.0.0.1` only, but `localhost` often resolves to\n  IPv6 `::1` first (notably on macOS), so a `localhost` tab got\n  connection-refused and rendered nothing — only `127.0.0.1` worked.\n- The server now binds **both** loopback families (`127.0.0.1` and `::1`) by\n  default, so `localhost` works regardless of resolution. It stays\n  **loopback-only** (no LAN exposure) and falls back to IPv4 alone if IPv6 is\n  unavailable. Non-loopback `--host` values bind once, unchanged."
+  },
+  {
+   "version": "1.138",
+   "date": "2026-06-11",
+   "body": "Left **size dock** — legends and their controllers, off the canvas.\n\n- The node-size and edge-size **legends plus their controllers** now live in a\n  collapsible left panel docked beside the canvas (not floating over it), so the\n  network gets the full remaining width.\n  - **Edge size** card: edge-score controller (Raw / WIPER1 / WIPER2, UFC / W,\n    Linear / Log₂) + the edge-width legend.\n  - **Node size** card: node-radius controller (Linear / Log₂, Relative /\n    Absolute, min, ratio slider) + the node-size legend.\n- These controllers were **moved out of the gear popover** (single home). The\n  gear keeps Layout, Edges shown, Nodes shown, Declutter, and the Side-panel\n  toggle.\n- A **‹ / ›** handle collapses the dock to a thin rail; the gear's **Side panel**\n  switch hides it entirely for maximum canvas."
+  }
+ ]
+}

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.149 - 2026-12-23
+
+In-app version and "What's new".
+
+- **Version pill.** The current version and release date now show in the header
+  (`v1.149`); hover for the date. Previously the version was only in exported
+  figure captions and the API `summary.provenance`.
+- **"What's new" dialog.** Clicking the version pill opens a dialog listing the
+  recent releases with their dates and notes, and links to the full
+  `CHANGELOG.md`. It is generated from `CHANGELOG.md` (the single source of
+  truth) into `src/spinner/web/whatsnew.json` by `scripts/gen_whatsnew.py` — run
+  that script after editing the changelog.
+- Licensing note: SPINNER is now under the standard **PolyForm Noncommercial
+  License 1.0.0**; any public work that uses it must cite the WIPER and WINNER
+  papers (a `Required Notice:` in `LICENSE`).
+
 ## 1.148 - 2026-12-20
 
 Clarity, publication-quality figures, and references to the original papers.
