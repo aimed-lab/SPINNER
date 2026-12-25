@@ -377,6 +377,7 @@ compose for either a human (button) or an agent (URL).
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/` , `/index.html`, `/app.js`, `/styles.css` | Serve the explorer UI. |
+| `GET` | `/whatsnew.json` | Version + recent release notes (generated from `CHANGELOG.md` by `scripts/gen_whatsnew.py`; powers the in-app version pill and "What's new" dialog). |
 | `POST` | `/api/analyze` | Score an edge list; returns JSON. |
 | `OPTIONS` | `/api/analyze` | CORS preflight. |
 

@@ -48,6 +48,11 @@ spinner-web --host 127.0.0.1 --port 8765     # then open http://127.0.0.1:8765
 Prefer a headless call? `POST /api/analyze` returns the scores as JSON — see
 [Call the scoring API](#2-call-the-scoring-api-headless).
 
+**Full documentation** is in [`docs/`](docs/): the
+[User guide](docs/USER_GUIDE.md) (every tool, concept, and step), the
+[Glossary](docs/GLOSSARY.md) (definitions), [Methods](docs/METHODS.md) (the
+science and data contract), and the [Integration & API guide](docs/INTEGRATION.md).
+
 ## Features
 
 ### Build & score
