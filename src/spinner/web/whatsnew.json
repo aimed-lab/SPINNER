@@ -1,8 +1,13 @@
 {
- "version": "1.149",
- "date": "2026-12-23",
- "generated": "2026-12-23",
+ "version": "1.150",
+ "date": "2026-12-27",
+ "generated": "2026-12-27",
  "entries": [
+  {
+   "version": "1.150",
+   "date": "2026-12-27",
+   "body": "Limits for visitors are SmartDrugDiscovery's, the same on every SDD site.\n\n- **One rule, kept in SDD Console.** SPINNER no longer has a request limit of its\n  own (`SPINNER_RATE_LIMIT` is gone). `api/analyze.py` reads what a visitor may ask\n  in an hour, a day, a week and a month from SDD Console every hour, and keeps the\n  last answer while the console is away (`src/spinner/sdd_network.py`).\n- **Always counted.** When the shared store is missing or fails, each copy of the\n  function counts by itself. Before, there was no limit then.\n- An admin can pause SPINNER in SDD Console; the API then answers `503`.\n- Visitors' addresses are no longer stored, only a keyed hash of them.\n- Developer API keys work as before."
+  },
   {
    "version": "1.149",
    "date": "2026-12-23",
@@ -57,11 +62,6 @@
    "version": "1.139",
    "date": "2026-06-11",
    "body": "Fix: `http://localhost:<port>` served a blank page.\n\n- The server bound IPv4 `127.0.0.1` only, but `localhost` often resolves to\n  IPv6 `::1` first (notably on macOS), so a `localhost` tab got\n  connection-refused and rendered nothing — only `127.0.0.1` worked.\n- The server now binds **both** loopback families (`127.0.0.1` and `::1`) by\n  default, so `localhost` works regardless of resolution. It stays\n  **loopback-only** (no LAN exposure) and falls back to IPv4 alone if IPv6 is\n  unavailable. Non-loopback `--host` values bind once, unchanged."
-  },
-  {
-   "version": "1.138",
-   "date": "2026-06-11",
-   "body": "Left **size dock** — legends and their controllers, off the canvas.\n\n- The node-size and edge-size **legends plus their controllers** now live in a\n  collapsible left panel docked beside the canvas (not floating over it), so the\n  network gets the full remaining width.\n  - **Edge size** card: edge-score controller (Raw / WIPER1 / WIPER2, UFC / W,\n    Linear / Log₂) + the edge-width legend.\n  - **Node size** card: node-radius controller (Linear / Log₂, Relative /\n    Absolute, min, ratio slider) + the node-size legend.\n- These controllers were **moved out of the gear popover** (single home). The\n  gear keeps Layout, Edges shown, Nodes shown, Declutter, and the Side-panel\n  toggle.\n- A **‹ / ›** handle collapses the dock to a thin rail; the gear's **Side panel**\n  switch hides it entirely for maximum canvas."
   }
  ]
 }

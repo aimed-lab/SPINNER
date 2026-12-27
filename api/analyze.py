@@ -1,9 +1,11 @@
 """Vercel serverless entry point for SPINNER's scoring API.
 
-Open and free to everyone. Automated / agentic traffic is rate limited to
-RATE_LIMIT requests per hour per client IP; exceeding it returns HTTP 429 with
-a Retry-After header. Requests that carry a valid developer API key (lab members
-and smartdrugdiscovery.org partners) bypass the limit entirely.
+Open and free to everyone. How many requests one visitor may make in an hour, a
+day, a week and a month is SDD Console's rule, the same on every SDD site: read
+from there every hour (src/spinner/sdd_network.py), never set here. Past it the
+answer is HTTP 429 with a Retry-After header. An admin can pause SPINNER in SDD
+Console: then it answers HTTP 503. Requests that carry a valid developer API key
+(lab members and smartdrugdiscovery.org partners) bypass the limit.
 
 Developer keys live in the SPINNER_API_KEYS environment variable, comma
 separated, and in any extra variable whose name starts with SPINNER_API_KEYS_
@@ -24,18 +26,19 @@ Configuration (Vercel environment variables, all optional):
   SPINNER_API_KEYS          Developer keys (see format above).
   SPINNER_API_KEYS_<NAME>   More developer keys, same format, one variable per
                             partner (optional).
-  SPINNER_RATE_LIMIT        Requests/hour for anonymous callers (default 100).
-  UPSTASH_REDIS_REST_URL    Upstash Redis REST URL — enables rate limiting.
-  UPSTASH_REDIS_REST_TOKEN  Upstash Redis REST token.
+  UPSTASH_REDIS_REST_URL    Upstash Redis REST URL: visitors are counted there,
+  UPSTASH_REDIS_REST_TOKEN  together for every copy of this function.
+  SDD_CONSOLE_CLIENT_ID     SPINNER's service client (spinner-service) in SDD
+  SDD_CONSOLE_CLIENT_SECRET sign-in, to read its own part of the network policy.
 
-If the Upstash variables are not set, rate limiting is disabled (the service
-stays open), so the app works before the store is provisioned. Any store error
-fails OPEN.
+Without the Upstash variables, or when the store fails, each running copy of
+this function counts by itself: a looser count, but never none.
 """
 
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 import datetime
+import hashlib
 import hmac
 import json
 import os
@@ -46,16 +49,27 @@ import urllib.request
 # The scoring code lives in the repo's src/ package; make it importable.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from spinner.sdd_network import SddNetwork  # noqa: E402
 from spinner.webapp import analyze_edges_text  # noqa: E402
 
-WINDOW_MS = 3600 * 1000
+NETWORK = SddNetwork("spinner")
+
+WINDOW_PHRASE = {"hour": "this hour", "day": "today", "week": "this week", "month": "this month"}
 
 
-def _rate_limit() -> int:
-    try:
-        return max(1, int(os.environ.get("SPINNER_RATE_LIMIT", "100")))
-    except ValueError:
-        return 100
+def _windows(now: datetime.datetime) -> dict:
+    """The UTC window of each kind `now` is in, as (its first day or hour, seconds until it ends)."""
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    day = hour.replace(hour=0)
+    monday = day - datetime.timedelta(days=day.weekday())
+    first = day.replace(day=1)
+    ends = {
+        "hour": (hour, hour + datetime.timedelta(hours=1)),
+        "day": (day, day + datetime.timedelta(days=1)),
+        "week": (monday, monday + datetime.timedelta(days=7)),
+        "month": (first, (first + datetime.timedelta(days=32)).replace(day=1)),
+    }
+    return {w: (f"{start:%Y%m%d%H}", max(1, int((end - now).total_seconds()))) for w, (start, end) in ends.items()}
 
 
 def _key_registry() -> dict:
@@ -126,48 +140,76 @@ def _client_ip(headers) -> str:
     return headers.get("X-Real-IP", "") or "unknown"
 
 
-# Sliding-window-log rate limiter run atomically inside Redis via one EVAL.
-# Returns {allowed, count, reset_ms}. Trims the window, counts, and only records
-# the request when it is allowed, so a rejected request is not counted.
+# Counts one request in every window at once, unless one of them is full (then it counts nowhere).
+# KEYS: one per window. ARGV: each window's cap, then each window's seconds left.
+# Returns {1, the counts} or {0, which window is full}.
 _LUA = (
-    "local k=KEYS[1] local now=tonumber(ARGV[1]) local win=tonumber(ARGV[2]) "
-    "local lim=tonumber(ARGV[3]) local m=ARGV[4] "
-    "redis.call('ZREMRANGEBYSCORE',k,0,now-win) "
-    "local c=redis.call('ZCARD',k) "
-    "if c>=lim then local o=redis.call('ZRANGE',k,0,0,'WITHSCORES') "
-    "local r=win if o[2] then r=(tonumber(o[2])+win)-now end return {0,c,r} end "
-    "redis.call('ZADD',k,now,m) redis.call('PEXPIRE',k,win) return {1,c+1,win}"
+    "for i=1,#KEYS do "
+    "if tonumber(redis.call('GET',KEYS[i]) or '0')>=tonumber(ARGV[i]) then return {0,i} end end "
+    "local r={1} "
+    "for i=1,#KEYS do local c=redis.call('INCR',KEYS[i]) "
+    "if c==1 then redis.call('EXPIRE',KEYS[i],ARGV[#KEYS+i]) end r[i+1]=c end "
+    "return r"
 )
 
+# This copy's own count, for when there is no store: key -> [count, when its window ends].
+_HERE: dict = {}
 
-def _check_rate(ip: str, limit: int):
-    """Return (allowed, remaining, reset_seconds). Fails OPEN on any problem."""
+
+def _count_here(keys: list, caps: list, ends_in: list) -> list:
+    now = time.time()
+    if len(_HERE) > 20_000:
+        for k in [k for k, (_, end) in _HERE.items() if end <= now]:
+            del _HERE[k]
+    for i, key in enumerate(keys):
+        if _HERE.get(key, (0, 0))[0] >= caps[i]:
+            return [0, i + 1]
+    for key, left in zip(keys, ends_in):
+        _HERE.setdefault(key, [0, now + left])[0] += 1
+    return [1] + [_HERE[k][0] for k in keys]
+
+
+def _count_in_store(keys: list, caps: list, ends_in: list):
+    """The same in Redis, or None when there is no store or it doesn't answer."""
     # Vercel's Upstash/KV integration injects KV_REST_API_* (the same Upstash REST
     # endpoint + token); accept either naming so it works out of the box.
     url = (os.environ.get("UPSTASH_REDIS_REST_URL") or os.environ.get("KV_REST_API_URL") or "").rstrip("/")
     token = os.environ.get("UPSTASH_REDIS_REST_TOKEN") or os.environ.get("KV_REST_API_TOKEN") or ""
     if not url or not token:
-        return True, limit, 0  # rate limiting disabled
-    now = int(time.time() * 1000)
-    member = f"{now}-{os.urandom(4).hex()}"
-    body = json.dumps(
-        ["EVAL", _LUA, "1", f"rl:{ip}", str(now), str(WINDOW_MS), str(limit), member]
-    ).encode("utf-8")
+        return None
     req = urllib.request.Request(
         url,
-        data=body,
+        data=json.dumps(["EVAL", _LUA, str(len(keys)), *keys, *map(str, caps), *map(str, ends_in)]).encode("utf-8"),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=2.5) as resp:
-            res = json.loads(resp.read().decode("utf-8")).get("result") or [1, 0, 0]
-        allowed = bool(int(res[0]))
-        count = int(res[1])
-        reset_s = max(1, int(int(res[2]) / 1000)) if len(res) > 2 else 60
-        return allowed, max(0, limit - count), reset_s
+            res = [int(n) for n in json.loads(resp.read().decode("utf-8"))["result"]]
+        return res if len(res) == (len(keys) + 1 if res[0] else 2) else None
     except Exception:
-        return True, limit, 0  # fail open — never break the free service
+        return None
+
+
+def _visitor(ip: str) -> str:
+    """The address itself is never stored, only this."""
+    secret = os.environ.get("UPSTASH_REDIS_REST_TOKEN") or os.environ.get("KV_REST_API_TOKEN") or "spinner"
+    return hmac.new(secret.encode(), ip.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _check_rate(ip: str, caps: dict):
+    """Count one request. Returns (allowed, window, its cap, left in it, seconds until it starts
+    again): the hour when it is allowed, else the window that is full."""
+    windows = _windows(datetime.datetime.now(datetime.timezone.utc))
+    names = list(windows)
+    keys = [f"rl:{_visitor(ip)}:{w}:{windows[w][0]}" for w in names]
+    limits = [caps[w] for w in names]
+    ends_in = [windows[w][1] for w in names]
+    res = _count_in_store(keys, limits, ends_in) or _count_here(keys, limits, ends_in)
+    if not res[0]:
+        i = res[1] - 1
+        return False, names[i], limits[i], 0, ends_in[i]
+    return True, "hour", limits[0], max(0, limits[0] - res[1]), ends_in[0]
 
 
 class handler(BaseHTTPRequestHandler):
@@ -198,7 +240,9 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        limit = _rate_limit()
+        if NETWORK.paused():
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "SPINNER is paused right now."})
+            return
         status, expiry = _key_status(self.headers)
         headers = {}
         if status == "valid":
@@ -217,7 +261,7 @@ class handler(BaseHTTPRequestHandler):
             )
             return
         else:  # absent / unknown key -> anonymous, rate limited
-            allowed, remaining, reset_s = _check_rate(_client_ip(self.headers), limit)
+            allowed, window, limit, remaining, reset_s = _check_rate(_client_ip(self.headers), NETWORK.caps())
             headers = {
                 "X-RateLimit-Limit": limit,
                 "X-RateLimit-Remaining": remaining,
@@ -229,9 +273,9 @@ class handler(BaseHTTPRequestHandler):
                     HTTPStatus.TOO_MANY_REQUESTS,
                     {
                         "error": (
-                            f"Rate limit exceeded ({limit} requests/hour). Retry in "
-                            f"{reset_s}s, or use a developer API key for unlimited "
-                            "access (lab members and smartdrugdiscovery.org partners)."
+                            f"Too many requests {WINDOW_PHRASE[window]} ({limit:,}). Try again in "
+                            f"{reset_s} seconds, or use a developer API key (lab members and "
+                            "smartdrugdiscovery.org partners)."
                         )
                     },
                     headers,

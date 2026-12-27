@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.150 - 2026-12-27
+
+Limits for visitors are SmartDrugDiscovery's, the same on every SDD site.
+
+- **One rule, kept in SDD Console.** SPINNER no longer has a request limit of its
+  own (`SPINNER_RATE_LIMIT` is gone). `api/analyze.py` reads what a visitor may ask
+  in an hour, a day, a week and a month from SDD Console every hour, and keeps the
+  last answer while the console is away (`src/spinner/sdd_network.py`).
+- **Always counted.** When the shared store is missing or fails, each copy of the
+  function counts by itself. Before, there was no limit then.
+- An admin can pause SPINNER in SDD Console; the API then answers `503`.
+- Visitors' addresses are no longer stored, only a keyed hash of them.
+- Developer API keys work as before.
+
 ## 1.149 - 2026-12-23
 
 In-app version and "What's new".
