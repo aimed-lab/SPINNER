@@ -2,9 +2,10 @@
 
 SPINNER is served on Vercel as a static frontend (`src/spinner/web`) plus one
 Python serverless function (`api/analyze.py`) that runs the WIPER/WINNER scoring.
-It is **open and free**. Automated / agentic traffic is **rate limited to 100
-requests/hour per IP** on `POST /api/analyze` (HTTP 429 when exceeded); requests
-carrying a valid **developer API key** bypass the limit.
+It is **open and free**. Visitors are held to the limits every SDD site shares
+(requests an hour, a day, a week and a month per address on `POST /api/analyze`,
+HTTP 429 past them), which SPINNER reads from SDD Console; requests carrying a
+valid **developer API key** bypass them.
 
 Do these steps **while logged into the Vercel account that owns `aimed-lab.org`**
 (so the subdomain attaches natively).
@@ -18,12 +19,12 @@ vercel link             # create/select a project, e.g. "spinner"
 ```
 
 ## 2. Provision the rate-limit store (Upstash Redis — free tier)
-Rate limiting needs a small shared counter store. Without it the app still runs,
-just unlimited.
+Visitors are counted in a small store that every copy of the function shares.
+Without it the app still runs, but each copy counts by itself.
 - Vercel dashboard → your project → **Storage** → **Marketplace** → **Upstash**
   → create a Redis database and **connect it to this project**.
 - That auto-injects `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` as
-  project env vars. (Rate limiting turns on automatically once they are present.)
+  project env vars, which the function uses by itself once they are present.
 
 ## 3. Issue developer API keys (lab members + smartdrugdiscovery.org partners)
 Generate one key per person/partner:
@@ -41,8 +42,8 @@ vercel env add SPINNER_API_KEYS production
 #   spnr_XyZ...:lab-member:2027-05-27,        <- expires in 6 months
 #   spnr_QwE...:partner-sdd:2027-05-27
 ```
-Optional: `vercel env add SPINNER_RATE_LIMIT production` to change the 100/hour
-default for anonymous callers.
+How many requests visitors get is not set here: an admin sets it in SDD Console
+for every SDD site, and SPINNER follows within the hour.
 
 Holders call the API with either header:
 ```
@@ -58,6 +59,12 @@ partner without retyping the shared list.
 Add/revoke a key by editing `SPINNER_API_KEYS` (or deleting that partner's
 variable) and redeploying. Keys are secrets —
 never commit them; they live only in Vercel env vars.
+
+### SDD Console
+`SDD_CONSOLE_CLIENT_ID` and `SDD_CONSOLE_CLIENT_SECRET` are SPINNER's service client
+(`spinner-service`, made on SPINNER's page in SDD Console). With them SPINNER reads
+its own part of the SDD network policy, such as being paused by an admin. Without
+them it still follows the visitor limits, which anyone may read.
 
 ## 4. Deploy
 ```bash
@@ -92,8 +99,9 @@ curl -s https://spinner.aimed-lab.org/api/analyze \
 ```
 
 ## Notes
-- The limiter is a Redis sliding-window log; a rejected request is not counted,
-  and any store error **fails open** (never blocks the free service).
+- Requests are counted in UTC calendar windows (the hour, the day, the week from
+  Monday, the month), like every SDD site; a rejected request is not counted. When
+  the store fails, each copy of the function counts by itself: never no limit.
 - Rate limiting lives in the Vercel function only. If you ever expose the
   persistent server (`spinner-web`) publicly, it is **not** limited.
 - Python serverless cold starts (scipy/pandas) take a few seconds on the first
