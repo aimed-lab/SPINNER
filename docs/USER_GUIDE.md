@@ -211,7 +211,7 @@ How the map is arranged:
 ### Search
 
 The search box (top of the map) finds a node or edge by name as you type; pick a
-result to select and center it. Placeholder: *"Search Network SPINNER."*
+result to select and center it. Placeholder: *"Search SDD SPINNER."*
 
 ### Directions (route planning)
 

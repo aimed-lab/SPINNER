@@ -53,7 +53,6 @@ const els = {
   device: document.getElementById("deviceInput"),
   includeNovel: document.getElementById("includeNovelInput"),
   themeToggle: document.getElementById("themeToggleBtn"),
-  account: document.getElementById("accountBtn"),
   summary: document.getElementById("summary"),
   inputError: document.getElementById("inputError"),
   methodsBtn: document.getElementById("methodsBtn"),
@@ -2723,9 +2722,6 @@ function openWhatsNew() {
     })
     .catch(() => {});
 })();
-els.account.addEventListener("click", () => {
-  addChatMessage("agent", "Account settings are reserved for future workspace customization.");
-});
 els.navItems.forEach((item) => {
   item.addEventListener("click", () => {
     const target = item.getAttribute("data-nav-panel");

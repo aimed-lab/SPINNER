@@ -1,8 +1,13 @@
 {
- "version": "1.150",
+ "version": "1.151",
  "date": "2026-12-27",
- "generated": "2026-12-27",
+ "generated": "2026-12-28",
  "entries": [
+  {
+   "version": "1.151",
+   "date": "2026-12-27",
+   "body": "The same name everywhere.\n\n- The page title and the logo say **SDD SPINNER**, the name SPINNER has in the other\n  SmartDrugDiscovery apps. The method keeps its name, network SPINNER.\n- The account button at the top right opens your account in SDD Console. Before, it\n  showed the same initials to everyone and did nothing."
+  },
   {
    "version": "1.150",
    "date": "2026-12-27",
@@ -57,11 +62,6 @@
    "version": "1.140",
    "date": "2026-06-11",
    "body": "Fix: ~30s blank canvas on the first analysis after a cold start.\n\n- The WIPER/WINNER engines are numba-JIT-compiled; the first `/api/analyze`\n  after a server start paid a one-time ~30-40s compile, during which the\n  explorer canvas sat blank.\n- The server now **pre-compiles those kernels in a background daemon thread at\n  boot** (a tiny throwaway analysis), so the first real page load is fast\n  (~2s). The server still accepts connections immediately while warming —\n  serving is never blocked — and the warm-up is best-effort (any failure is\n  swallowed). Network-only, no behavior change."
-  },
-  {
-   "version": "1.139",
-   "date": "2026-06-11",
-   "body": "Fix: `http://localhost:<port>` served a blank page.\n\n- The server bound IPv4 `127.0.0.1` only, but `localhost` often resolves to\n  IPv6 `::1` first (notably on macOS), so a `localhost` tab got\n  connection-refused and rendered nothing — only `127.0.0.1` worked.\n- The server now binds **both** loopback families (`127.0.0.1` and `::1`) by\n  default, so `localhost` works regardless of resolution. It stays\n  **loopback-only** (no LAN exposure) and falls back to IPv4 alone if IPv6 is\n  unavailable. Non-loopback `--host` values bind once, unchanged."
   }
  ]
 }

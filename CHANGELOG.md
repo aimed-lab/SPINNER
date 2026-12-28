@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.151 - 2026-12-27
+
+The same name everywhere.
+
+- The page title and the logo say **SDD SPINNER**, the name SPINNER has in the other
+  SmartDrugDiscovery apps. The method keeps its name, network SPINNER.
+- The account button at the top right opens your account in SDD Console. Before, it
+  showed the same initials to everyone and did nothing.
+
 ## 1.150 - 2026-12-27
 
 Limits for visitors are SmartDrugDiscovery's, the same on every SDD site.
