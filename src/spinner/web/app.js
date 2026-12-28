@@ -89,6 +89,9 @@ const els = {
   nodeSizeRatio: document.getElementById("nodeSizeRatioInput"),
   nodeSizeRatioOut: document.getElementById("nodeSizeRatioOut"),
   cullOffscreen: document.getElementById("cullOffscreenInput"),
+  showLabels: document.getElementById("showLabelsInput"),
+  labelMax: document.getElementById("labelMaxInput"),
+  labelMaxLen: document.getElementById("labelMaxLenInput"),
   layoutModeSegments: document.getElementById("layoutModeSegments"),
   generatorNodeCount: document.getElementById("generatorNodeCountInput"),
   generatorEdgeCount: document.getElementById("generatorEdgeCountInput"),
@@ -156,6 +159,15 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+// Shorten a node label for the canvas; the hover tooltip and the label's own
+// <title> still carry the full text. max <= 0 means "don't truncate".
+function truncateLabel(text, max) {
+  const s = String(text);
+  if (!max || max <= 0 || s.length <= max) return s;
+  if (max === 1) return "…";
+  return s.slice(0, max - 1).trimEnd() + "…";
 }
 
 function metricLabel(metric = state.metric) {
@@ -969,6 +981,46 @@ function drawNetwork() {
 
   const selected = selectedEdge();
   const selectedNodeItem = selectedNode();
+
+  // Label de-cluttering. A crowded canvas is unreadable (every node prints its
+  // full name), so by default we label only the most prominent nodes currently
+  // drawn — ranked by the active node-size metric — truncate long names, and let
+  // the hover tooltip / label <title> carry the full text. All three knobs live
+  // in Settings → Labels; labels can also be toggled off entirely.
+  const labelsOn = !els.showLabels || els.showLabels.checked;
+  const intSetting = (el, dflt) => {
+    if (!el || el.value === "") return dflt;
+    const v = parseInt(el.value, 10);
+    return Number.isFinite(v) ? v : dflt;
+  };
+  const labelMax = intSetting(els.labelMax, 25);        // <= 0 means "no cap"
+  const labelMaxLen = intSetting(els.labelMaxLen, 28);  // <= 0 means "no truncation"
+  const labelIds = new Set();
+  if (labelsOn) {
+    const drawnIds = nodes
+      .filter((n) => state.positions.get(n.id) && nodeShown(n.id))
+      .map((n) => n.id);
+    // Always label nodes the user is acting on, over and above the cap.
+    const isForced = (id) =>
+      (selectedNodeItem && selectedNodeItem.id === id) ||
+      (selected && (selected.source === id || selected.target === id)) ||
+      routeNodeIds.has(id) ||
+      (state.searchMatches && state.searchMatches.nodes.has(id));
+    drawnIds.forEach((id) => { if (isForced(id)) labelIds.add(id); });
+    if (labelMax <= 0) {
+      drawnIds.forEach((id) => labelIds.add(id));
+    } else if (labelIds.size < labelMax) {
+      const nodeById = new Map(nodes.map((n) => [n.id, n]));
+      const rest = drawnIds
+        .filter((id) => !labelIds.has(id))
+        .sort((a, b) => nodeSizeValue(nodeById.get(b)) - nodeSizeValue(nodeById.get(a)));
+      for (const id of rest) {
+        if (labelIds.size >= labelMax) break;
+        labelIds.add(id);
+      }
+    }
+  }
+
   nodes.forEach((node) => {
     const p = state.positions.get(node.id);
     if (!p) return;
@@ -1000,18 +1052,26 @@ function drawNetwork() {
     circle.addEventListener("mousemove", tooltipMove);
     circle.addEventListener("mouseleave", hideTooltip);
     circle.addEventListener("pointerdown", (event) => beginNodeDrag(event, node.id));
-    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    label.setAttribute("x", p.x + sz(screenR + 5));
-    label.setAttribute("y", p.y + sz(4));
-    // Keep labels a steady on-screen size too (font-size scales with the group otherwise).
-    label.style.fontSize = `${sz(11)}px`;
-    label.style.strokeWidth = `${sz(3.5)}px`;
-    label.setAttribute("class", `nodeLabel${state.plannedRoute && !routeNode ? " dim" : ""}${state.searchMatches && !state.searchMatches.nodes.has(node.id) ? " searchDim" : ""}${state.searchMatches && state.searchMatches.nodes.has(node.id) ? " match" : ""}`);
-    label.textContent = node.id;
+    // Native hover title on the marker itself: full name + score, always present.
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
     title.textContent = `${node.id}: WINNER ${fmt(node.winner)} rank ${node.rank}`;
     circle.appendChild(title);
-    group.append(circle, label);
+    group.append(circle);
+    if (labelsOn && labelIds.has(node.id)) {
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", p.x + sz(screenR + 5));
+      label.setAttribute("y", p.y + sz(4));
+      // Keep labels a steady on-screen size too (font-size scales with the group otherwise).
+      label.style.fontSize = `${sz(11)}px`;
+      label.style.strokeWidth = `${sz(3.5)}px`;
+      label.setAttribute("class", `nodeLabel${state.plannedRoute && !routeNode ? " dim" : ""}${state.searchMatches && !state.searchMatches.nodes.has(node.id) ? " searchDim" : ""}${state.searchMatches && state.searchMatches.nodes.has(node.id) ? " match" : ""}`);
+      label.textContent = truncateLabel(node.id, labelMaxLen);
+      // Hovering the (possibly shortened) label text shows the full name too.
+      const labelTitle = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      labelTitle.textContent = node.id;
+      label.appendChild(labelTitle);
+      group.append(label);
+    }
     nodeLayer.appendChild(group);
     drawnNodes++;
   });
@@ -2897,6 +2957,12 @@ els.exportFigure.addEventListener("click", exportFigure);
 }));
 // Off-screen culling is a pure render change — redraw, no relayout needed.
 if (els.cullOffscreen) els.cullOffscreen.addEventListener("change", () => drawNetwork());
+
+// Label controls are pure render changes too (toggle, cap, and max length).
+if (els.showLabels) els.showLabels.addEventListener("change", () => drawNetwork());
+[els.labelMax, els.labelMaxLen].forEach((el) => {
+  if (el) el.addEventListener("input", () => drawNetwork());
+});
 
 // Left size panel ("dock"): move the edge-size and node-size controllers out of
 // the gear popover and stack them with their legends on the left, freeing the

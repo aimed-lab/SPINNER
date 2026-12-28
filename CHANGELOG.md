@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.154 - 2026-12-27
+
+Readable labels on crowded networks.
+
+- **Labels no longer overlap into noise.** The map now labels only the most
+  prominent nodes in view (ranked by node size / WINNER) — **25** by default —
+  instead of printing every node's full name. The rest stay on the canvas and
+  fully interactive, just without a label.
+- **Long names are shortened** to 28 characters with an ellipsis. The complete
+  name is always on hover: the node's tooltip and the label's own title.
+- **New Settings → Labels controls:** turn labels on/off, set how many to show
+  (`0` = all), and set the maximum length (`0` = don't shorten). Nodes you're
+  acting on — selected, a search match, or on a planned route — are always
+  labeled, over and above the limit.
+
 ## 1.153 - 2026-12-27
 
 Small text is easier to read.

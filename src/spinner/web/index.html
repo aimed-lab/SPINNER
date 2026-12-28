@@ -395,6 +395,19 @@
                     </label>
                   </div>
                   <div class="filterGroup">
+                    <span>Labels</span>
+                    <div class="settingsCol">
+                      <label class="checkRow">
+                        <input id="showLabelsInput" type="checkbox" checked />
+                        <span>Show node labels (hover any node for the full name)</span>
+                      </label>
+                      <div class="numberRow">
+                        <label><span>max shown</span><input id="labelMaxInput" type="number" min="0" step="1" value="25" aria-label="Maximum node labels shown (0 = all)" /></label>
+                        <label><span>max chars</span><input id="labelMaxLenInput" type="number" min="0" step="1" value="28" aria-label="Maximum node label length (0 = full)" /></label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="filterGroup">
                     <span>Side panel</span>
                     <label class="checkRow">
                       <input id="showLegendsInput" type="checkbox" checked />

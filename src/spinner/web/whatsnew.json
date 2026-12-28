@@ -1,8 +1,13 @@
 {
- "version": "1.153",
+ "version": "1.154",
  "date": "2026-12-27",
- "generated": "2026-12-28",
+ "generated": "2026-12-27",
  "entries": [
+  {
+   "version": "1.154",
+   "date": "2026-12-27",
+   "body": "Readable labels on crowded networks.\n\n- **Labels no longer overlap into noise.** The map now labels only the most\n  prominent nodes in view (ranked by node size / WINNER) — **25** by default —\n  instead of printing every node's full name. The rest stay on the canvas and\n  fully interactive, just without a label.\n- **Long names are shortened** to 28 characters with an ellipsis. The complete\n  name is always on hover: the node's tooltip and the label's own title.\n- **New Settings → Labels controls:** turn labels on/off, set how many to show\n  (`0` = all), and set the maximum length (`0` = don't shorten). Nodes you're\n  acting on — selected, a search match, or on a planned route — are always\n  labeled, over and above the limit."
+  },
   {
    "version": "1.153",
    "date": "2026-12-27",
@@ -57,11 +62,6 @@
    "version": "1.143",
    "date": "2026-11-27",
    "body": "Developer API keys can now carry an enforced expiry date.\n\n- A `SPINNER_API_KEYS` entry may be `key`, `key:label`, or\n  `key:label:YYYY-MM-DD`. Past the date, the key is rejected with HTTP 401\n  (`X-API-Key-Status: expired:<date>`) instead of granting unlimited access;\n  the holder can drop the header to use the open rate-limited tier, or get a\n  renewed key. A malformed date is ignored (the key keeps working) so a typo\n  can never lock everyone out. Keys with no date never expire (e.g. the owner\n  master key)."
-  },
-  {
-   "version": "1.142",
-   "date": "2026-11-27",
-   "body": "Public hosting: open + free, with rate-limited agentic access.\n\n- **Vercel deploy made real.** Added `requirements.txt` (wiper-net/winner-net,\n  pulling numpy/pandas/scipy; no numba) so the `api/analyze.py` function builds,\n  and set its memory/duration. Target: `spinner.aimed-lab.org`. See `DEPLOY.md`.\n- **Rate limiting on `POST /api/analyze`.** 100 requests/hour per client IP\n  (configurable via `SPINNER_RATE_LIMIT`); over the limit returns HTTP 429 with\n  `Retry-After`. Responses carry `X-RateLimit-Limit/Remaining/Reset`. Implemented\n  as a Redis sliding-window log (Upstash REST); a rejected request is not\n  counted, and any store error **fails open**. Disabled (open) until the Upstash\n  env vars are set, so it is never a hard dependency.\n- **Developer API keys bypass the limit.** `X-API-Key` or `Authorization: Bearer`\n  checked against a static allowlist in `SPINNER_API_KEYS` (supports `key:label`),\n  for lab members and smartdrugdiscovery.org partners."
   }
  ]
 }
