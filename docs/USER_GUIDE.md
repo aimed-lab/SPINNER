@@ -34,7 +34,7 @@ Live app: <https://spinner.aimed-lab.org> · Run it locally: see
   - [Directions (route planning)](#directions-route-planning)
   - [Selection details](#selection-details)
   - [Results table](#results-table)
-  - [Assistant (copilot)](#assistant-copilot)
+  - [Commands](#commands)
   - [Export](#export)
   - [Methods & citations dialog](#methods--citations-dialog)
   - [Version pill & What's new](#version-pill--whats-new)
@@ -138,7 +138,7 @@ The slim icon rail on the left switches the big side panel between the stages:
 | Results | **Results table** | The scored edges and nodes as a sortable, filterable table. |
 | Export | **Export** | Download tables, a figure, or hand off to GeneTerrain. |
 | Tidy | **Tidy layout** | Re-runs the force-directed layout to untangle the map. |
-| Assistant | **Assistant** | A chat copilot for analysis and direct commands. |
+| Commands | **Commands** | Shows, ranks and routes by typed commands. |
 
 ### Build network
 
@@ -241,11 +241,15 @@ A sortable, filterable table of everything scored.
 
 This is the exact, exportable data behind the map.
 
-### Assistant (copilot)
+### Commands
 
-A chat panel for analysis and direct commands. It accepts natural-language
-requests (e.g. *"analyze a network & rank monocyte drug targets"*) and direct
-commands such as *"top 10 WIPER2 edges"* or *"plan trip A to F."*
+A box for typed commands, such as *"top 10 WIPER2 edges"*, *"plan trip A to F"*
+or *"rank the nodes of this network"*. It has no AI, and what you type stays in
+SPINNER.
+
+Developers who run SPINNER on their own computer can run its agent service beside
+it (`run.sh`). Free-form requests then go to that service. SPINNER on the web never
+connects to one.
 
 ### Export
 

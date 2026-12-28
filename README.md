@@ -84,9 +84,9 @@ science and data contract), and the [Integration & API guide](docs/INTEGRATION.m
 - Edge widths span an ≈ 11 × ratio with a `t^1.5` curve so weak ties stay as hairlines and strong ties read clearly.
 - Log-scaled WINNER node sizing keeps visible node circles separated; click any node to preview its original-scale circle.
 
-### Assistant
-- Right-side slide-over drawer opened from the **Assistant** nav item; scrim, Esc, and the × button all close it.
-- Composer (`⌘ ⏎ to send`) for natural-language network construction, ranking, and routing prompts.
+### Commands
+- Right-side slide-over drawer opened from the **Commands** nav item; scrim, Esc, and the × button all close it.
+- Composer (`⌘ ⏎ to send`) for typed commands: showing, ranking and routing. Only a SPINNER on your own computer also sends free-form requests to an agent service, and only to one on that computer.
 
 ### Results & export
 - Sticky-header results tables with **Edges** / **Nodes** tabs, monospace numerals, row filter, and a left indigo bar on the selected row.

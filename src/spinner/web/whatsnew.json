@@ -1,12 +1,22 @@
 {
- "version": "1.152",
+ "version": "1.154",
  "date": "2026-12-27",
  "generated": "2026-12-27",
  "entries": [
   {
-   "version": "1.152",
+   "version": "1.154",
    "date": "2026-12-27",
    "body": "Readable labels on crowded networks.\n\n- **Labels no longer overlap into noise.** The map now labels only the most\n  prominent nodes in view (ranked by node size / WINNER) — **25** by default —\n  instead of printing every node's full name. The rest stay on the canvas and\n  fully interactive, just without a label.\n- **Long names are shortened** to 28 characters with an ellipsis. The complete\n  name is always on hover: the node's tooltip and the label's own title.\n- **New Settings → Labels controls:** turn labels on/off, set how many to show\n  (`0` = all), and set the maximum length (`0` = don't shorten). Nodes you're\n  acting on — selected, a search match, or on a planned route — are always\n  labeled, over and above the limit."
+  },
+  {
+   "version": "1.153",
+   "date": "2026-12-27",
+   "body": "Small text is easier to read.\n\n- **Clearer labels.** Small labels and hints have more contrast, in the light and the dark\n  look.\n- **Clearer buttons in the dark look.** \"Generate synthetic network\", \"Run analysis\" and the\n  other filled buttons have a deeper blue behind their white text."
+  },
+  {
+   "version": "1.152",
+   "date": "2026-12-27",
+   "body": "What you type in SPINNER stays in SPINNER.\n\n- **Commands**, formerly \"Assistant\", takes typed commands: show, rank and route. On the\n  web it has no AI and no longer tries to reach one.\n- Rankings in that box are lists again, one line each, and \"top 10 WIPER2 edges\" no longer\n  changes the network generator.\n- **Safer links.** A link could make SPINNER send the network on screen to another\n  address. SPINNER on the web now ignores and forgets such an address. On a developer's\n  own computer, only an agent service on that same computer is used."
   },
   {
    "version": "1.151",
@@ -52,16 +62,6 @@
    "version": "1.143",
    "date": "2026-11-27",
    "body": "Developer API keys can now carry an enforced expiry date.\n\n- A `SPINNER_API_KEYS` entry may be `key`, `key:label`, or\n  `key:label:YYYY-MM-DD`. Past the date, the key is rejected with HTTP 401\n  (`X-API-Key-Status: expired:<date>`) instead of granting unlimited access;\n  the holder can drop the header to use the open rate-limited tier, or get a\n  renewed key. A malformed date is ignored (the key keeps working) so a typo\n  can never lock everyone out. Keys with no date never expire (e.g. the owner\n  master key)."
-  },
-  {
-   "version": "1.142",
-   "date": "2026-11-27",
-   "body": "Public hosting: open + free, with rate-limited agentic access.\n\n- **Vercel deploy made real.** Added `requirements.txt` (wiper-net/winner-net,\n  pulling numpy/pandas/scipy; no numba) so the `api/analyze.py` function builds,\n  and set its memory/duration. Target: `spinner.aimed-lab.org`. See `DEPLOY.md`.\n- **Rate limiting on `POST /api/analyze`.** 100 requests/hour per client IP\n  (configurable via `SPINNER_RATE_LIMIT`); over the limit returns HTTP 429 with\n  `Retry-After`. Responses carry `X-RateLimit-Limit/Remaining/Reset`. Implemented\n  as a Redis sliding-window log (Upstash REST); a rejected request is not\n  counted, and any store error **fails open**. Disabled (open) until the Upstash\n  env vars are set, so it is never a hard dependency.\n- **Developer API keys bypass the limit.** `X-API-Key` or `Authorization: Bearer`\n  checked against a static allowlist in `SPINNER_API_KEYS` (supports `key:label`),\n  for lab members and smartdrugdiscovery.org partners."
-  },
-  {
-   "version": "1.141",
-   "date": "2026-06-11",
-   "body": "Map-first default view + fill the canvas to the bottom.\n\n- **Results table collapsed by default.** The explorer now boots map-first —\n  the Edges/Nodes table starts collapsed to its bottom bar (`click to expand`),\n  giving the network the full height. Expanding/maximizing still works as\n  before.\n- **No more bottom dead band.** The layout reserved a 56px topbar height that\n  this (topbarless) layout never renders, so the sidebar and canvas stopped\n  short of the viewport bottom. The workspace now fills the full height, and\n  the collapsed-results reserve was trimmed to match the fixed bar — the canvas\n  meets the results bar flush and the left rail extends all the way down."
   }
  ]
 }

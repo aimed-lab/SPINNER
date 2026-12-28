@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.152 - 2026-12-27
+## 1.154 - 2026-12-27
 
 Readable labels on crowded networks.
 
@@ -14,6 +14,27 @@ Readable labels on crowded networks.
   (`0` = all), and set the maximum length (`0` = don't shorten). Nodes you're
   acting on — selected, a search match, or on a planned route — are always
   labeled, over and above the limit.
+
+## 1.153 - 2026-12-27
+
+Small text is easier to read.
+
+- **Clearer labels.** Small labels and hints have more contrast, in the light and the dark
+  look.
+- **Clearer buttons in the dark look.** "Generate synthetic network", "Run analysis" and the
+  other filled buttons have a deeper blue behind their white text.
+
+## 1.152 - 2026-12-27
+
+What you type in SPINNER stays in SPINNER.
+
+- **Commands**, formerly "Assistant", takes typed commands: show, rank and route. On the
+  web it has no AI and no longer tries to reach one.
+- Rankings in that box are lists again, one line each, and "top 10 WIPER2 edges" no longer
+  changes the network generator.
+- **Safer links.** A link could make SPINNER send the network on screen to another
+  address. SPINNER on the web now ignores and forgets such an address. On a developer's
+  own computer, only an agent service on that same computer is used.
 
 ## 1.151 - 2026-12-27
 
