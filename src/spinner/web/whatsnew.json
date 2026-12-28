@@ -1,8 +1,13 @@
 {
- "version": "1.151",
+ "version": "1.152",
  "date": "2026-12-27",
- "generated": "2026-12-28",
+ "generated": "2026-12-27",
  "entries": [
+  {
+   "version": "1.152",
+   "date": "2026-12-27",
+   "body": "Readable labels on crowded networks.\n\n- **Labels no longer overlap into noise.** The map now labels only the most\n  prominent nodes in view (ranked by node size / WINNER) — **25** by default —\n  instead of printing every node's full name. The rest stay on the canvas and\n  fully interactive, just without a label.\n- **Long names are shortened** to 28 characters with an ellipsis. The complete\n  name is always on hover: the node's tooltip and the label's own title.\n- **New Settings → Labels controls:** turn labels on/off, set how many to show\n  (`0` = all), and set the maximum length (`0` = don't shorten). Nodes you're\n  acting on — selected, a search match, or on a planned route — are always\n  labeled, over and above the limit."
+  },
   {
    "version": "1.151",
    "date": "2026-12-27",
@@ -57,11 +62,6 @@
    "version": "1.141",
    "date": "2026-06-11",
    "body": "Map-first default view + fill the canvas to the bottom.\n\n- **Results table collapsed by default.** The explorer now boots map-first —\n  the Edges/Nodes table starts collapsed to its bottom bar (`click to expand`),\n  giving the network the full height. Expanding/maximizing still works as\n  before.\n- **No more bottom dead band.** The layout reserved a 56px topbar height that\n  this (topbarless) layout never renders, so the sidebar and canvas stopped\n  short of the viewport bottom. The workspace now fills the full height, and\n  the collapsed-results reserve was trimmed to match the fixed bar — the canvas\n  meets the results bar flush and the left rail extends all the way down."
-  },
-  {
-   "version": "1.140",
-   "date": "2026-06-11",
-   "body": "Fix: ~30s blank canvas on the first analysis after a cold start.\n\n- The WIPER/WINNER engines are numba-JIT-compiled; the first `/api/analyze`\n  after a server start paid a one-time ~30-40s compile, during which the\n  explorer canvas sat blank.\n- The server now **pre-compiles those kernels in a background daemon thread at\n  boot** (a tiny throwaway analysis), so the first real page load is fast\n  (~2s). The server still accepts connections immediately while warming —\n  serving is never blocked — and the warm-up is best-effort (any failure is\n  swallowed). Network-only, no behavior change."
   }
  ]
 }
