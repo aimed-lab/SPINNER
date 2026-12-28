@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.153 - 2026-12-27
+
+Small text is easier to read.
+
+- **Clearer labels.** Small labels and hints have more contrast, in the light and the dark
+  look.
+- **Clearer buttons in the dark look.** "Generate synthetic network", "Run analysis" and the
+  other filled buttons have a deeper blue behind their white text.
+
 ## 1.152 - 2026-12-27
 
 What you type in SPINNER stays in SPINNER.

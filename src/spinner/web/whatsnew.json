@@ -1,8 +1,13 @@
 {
- "version": "1.152",
+ "version": "1.153",
  "date": "2026-12-27",
  "generated": "2026-12-28",
  "entries": [
+  {
+   "version": "1.153",
+   "date": "2026-12-27",
+   "body": "Small text is easier to read.\n\n- **Clearer labels.** Small labels and hints have more contrast, in the light and the dark\n  look.\n- **Clearer buttons in the dark look.** \"Generate synthetic network\", \"Run analysis\" and the\n  other filled buttons have a deeper blue behind their white text."
+  },
   {
    "version": "1.152",
    "date": "2026-12-27",
@@ -57,11 +62,6 @@
    "version": "1.142",
    "date": "2026-11-27",
    "body": "Public hosting: open + free, with rate-limited agentic access.\n\n- **Vercel deploy made real.** Added `requirements.txt` (wiper-net/winner-net,\n  pulling numpy/pandas/scipy; no numba) so the `api/analyze.py` function builds,\n  and set its memory/duration. Target: `spinner.aimed-lab.org`. See `DEPLOY.md`.\n- **Rate limiting on `POST /api/analyze`.** 100 requests/hour per client IP\n  (configurable via `SPINNER_RATE_LIMIT`); over the limit returns HTTP 429 with\n  `Retry-After`. Responses carry `X-RateLimit-Limit/Remaining/Reset`. Implemented\n  as a Redis sliding-window log (Upstash REST); a rejected request is not\n  counted, and any store error **fails open**. Disabled (open) until the Upstash\n  env vars are set, so it is never a hard dependency.\n- **Developer API keys bypass the limit.** `X-API-Key` or `Authorization: Bearer`\n  checked against a static allowlist in `SPINNER_API_KEYS` (supports `key:label`),\n  for lab members and smartdrugdiscovery.org partners."
-  },
-  {
-   "version": "1.141",
-   "date": "2026-06-11",
-   "body": "Map-first default view + fill the canvas to the bottom.\n\n- **Results table collapsed by default.** The explorer now boots map-first —\n  the Edges/Nodes table starts collapsed to its bottom bar (`click to expand`),\n  giving the network the full height. Expanding/maximizing still works as\n  before.\n- **No more bottom dead band.** The layout reserved a 56px topbar height that\n  this (topbarless) layout never renders, so the sidebar and canvas stopped\n  short of the viewport bottom. The workspace now fills the full height, and\n  the collapsed-results reserve was trimmed to match the fixed bar — the canvas\n  meets the results bar flush and the left rail extends all the way down."
   }
  ]
 }
