@@ -2356,16 +2356,27 @@ function setupResizablePanels() {
   });
 }
 
-// ===================== ASSISTANT COPILOT (shared Grok agent service) =====================
-// Direct UI commands stay local (instant, offline). Free-form requests —
-// "analyze this network and rank monocyte drug targets", etc. — go to the
-// shared agent service (Grok), which orchestrates SPINNER + GeneTerrain.
+// ===================== COMMAND BOX, and a developer's own agent service =====================
+// Direct UI commands and network rankings run here, in the page. Only on a developer's own computer do free-form requests
+// also go to an agent service, run there beside SPINNER (run.sh), which has an AI. SPINNER on the web has no AI: one there
+// would have to spend through SDD Console's credits first.
+/** The address of that agent service, or "" for none: both this page and the service must be on this computer. A page on the web
+ *  must never send someone's network to an address, let alone to one that a link (?agent=…) can choose. */
+function agentServiceBase(pageHost, asked) {
+  const here = (host) => /^(localhost|127\.0\.0\.1|\[::1\]|)$/.test(host);   // "" is a file opened from disk
+  if (!here(pageHost)) return "";
+  try {
+    const u = new URL(asked || "http://127.0.0.1:8088");
+    return /^https?:$/.test(u.protocol) && here(u.hostname) ? u.href.replace(/\/+$/, "") : "";
+  } catch (_e) { return ""; }
+}
 const AGENT_BASE = (() => {
   try {
-    const q = new URLSearchParams(location.search).get("agent");
-    if (q) { localStorage.setItem("agentBase", q); return q.replace(/\/+$/, ""); }
-    return (localStorage.getItem("agentBase") || "http://127.0.0.1:8088").replace(/\/+$/, "");
-  } catch (_e) { return "http://127.0.0.1:8088"; }
+    const asked = new URLSearchParams(location.search).get("agent") || localStorage.getItem("agentBase");
+    const base = agentServiceBase(location.hostname, asked);
+    if (base) localStorage.setItem("agentBase", base); else localStorage.removeItem("agentBase");   // forgets one an old link saved
+    return base;
+  } catch (_e) { return agentServiceBase(location.hostname, ""); }
 })();
 const AGENT_SESSION = "spinner-" + Math.floor((Date.now ? Date.now() : 0) % 1e9).toString(36);
 
@@ -2388,7 +2399,14 @@ function applyChatInstruction() {
   addChatMessage("user", text);
   els.chatInput.value = "";
   if (isLocalUiCommand(text)) { runLocalCommand(text); return; }
-  runCopilot(text);
+  if (AGENT_BASE) runCopilot(text);
+  else runWithoutAgent(text);
+}
+
+/** On the web: rank the network on screen when that is what was asked, otherwise say what the box understands. */
+async function runWithoutAgent(text) {
+  if (await localAnalysisFallback(text)) return;
+  addChatMessage("agent", "This box takes commands, not questions. Try: top 10 WIPER2 edges · plan trip A to F · rank the nodes of this network.");
 }
 
 async function runCopilot(text) {
@@ -2469,10 +2487,10 @@ async function localAnalysisFallback(text) {
   let data = (state.data && Array.isArray(state.data.nodes) && state.data.nodes.length) ? state.data : null;
   const edges = ((els.edgeText && els.edgeText.value) || "").trim();
   if (data) {
-    addChatMessage("toolnote", "↺ agent service offline — summarizing the current SPINNER network locally");
+    addChatMessage("toolnote", AGENT_BASE ? "↺ agent service offline — summarizing the current SPINNER network locally" : "Ranking the network on screen");
   } else {
     if (!edges) return false;
-    addChatMessage("toolnote", "↺ agent service offline — running SPINNER locally");
+    addChatMessage("toolnote", AGENT_BASE ? "↺ agent service offline — running SPINNER locally" : "Analyzing the edges you entered");
     try {
       const r = await fetch(apiUrl("/api/analyze"), {
         method: "POST",
@@ -2495,7 +2513,7 @@ async function localAnalysisFallback(text) {
   const nodes = data.nodes.slice().sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9)).slice(0, N);
   const w2 = (data.edges || []).filter((e) => e.wiper2 && typeof e.wiper2.score === "number")
     .sort((a, b) => (a.wiper2.rank || 1e9) - (b.wiper2.rank || 1e9)).slice(0, N);
-  let out = `SPINNER (local, network-only) — top ${nodes.length} nodes by WINNER leverage:\n`;
+  let out = `${AGENT_BASE ? "SPINNER (local, network-only) — top" : "Top"} ${nodes.length} nodes by WINNER leverage:\n`;
   out += nodes.map((n) => `  ${n.rank}. ${n.id} — WINNER ${f(n.winner)} (deg ${n.degree})`).join("\n");
   if (w2.length) {
     out += `\n\nTop ${w2.length} edges by WIPER2:\n`;
@@ -2503,7 +2521,7 @@ async function localAnalysisFallback(text) {
   }
   const warns = (data.summary && data.summary.warnings) || [];
   if (warns.length) out += `\n\nWarnings: ${warns.join("; ")}`;
-  out += `\n\nThis is network leverage only. Drug-target ranking (gene importance × cross-cell selectivity) needs the agent service + GeneTerrain — start run.sh to enable it.`;
+  out += `\n\nThis is network leverage only. Drug-target ranking (gene importance × cross-cell selectivity) needs ${AGENT_BASE ? "the agent service + GeneTerrain — start run.sh to enable it" : "GeneTerrain: use Open in GeneTerrain under Export"}.`;
   addChatMessage("agent", out);
   return true;
 }
@@ -2516,7 +2534,7 @@ function runLocalCommand(text) {
   const percentMatch = lower.match(/(\d+)\s*%/);
   const thresholdMatch = lower.match(/(?:threshold|min|score)\s+([0-9.]+)/);
   const nodesMatch = lower.match(/(\d+)\s+nodes?/);
-  const edgesMatch = lower.match(/(\d+)\s+edges?/);
+  const edgesMatch = lower.match(/\b(\d+)\s+edges?/);   // not the 2 of "WIPER2 edges"
   const iterationsMatch = lower.match(/(\d+)\s+iterations?/);
   const routeRequest = parseRouteInstruction(text);
 
