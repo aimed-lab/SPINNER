@@ -35,9 +35,9 @@
             <span class="navIcon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.2"></circle><circle cx="18" cy="6" r="2.2"></circle><circle cx="6" cy="18" r="2.2"></circle><circle cx="18" cy="18" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><path d="M8 6h8M6 8v8M18 8v8M8 18h8M7.6 7.6l3 3M16.4 7.6l-3 3M7.6 16.4l3-3M16.4 16.4l-3-3"></path></svg></span>
             <span class="navLabel">Tidy</span>
           </button>
-          <button type="button" class="navItem navAssistant" data-nav-panel="assistant" aria-label="Assistant panel" title="Assistant">
+          <button type="button" class="navItem navAssistant" data-nav-panel="assistant" aria-label="Commands panel" title="Commands">
             <span class="navIcon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v10H8l-3 3z"></path><circle cx="9" cy="10" r="0.9" fill="currentColor" stroke="none"></circle><circle cx="12" cy="10" r="0.9" fill="currentColor" stroke="none"></circle><circle cx="15" cy="10" r="0.9" fill="currentColor" stroke="none"></circle></svg></span>
-            <span class="navLabel">Assistant</span>
+            <span class="navLabel">Commands</span>
           </button>
         </nav>
 
@@ -423,27 +423,27 @@
           </section>
         </section>
 
-        <button id="assistantFab" type="button" class="assistantFab" aria-label="Open assistant" aria-controls="assistantDrawer" aria-expanded="false" hidden style="display:none">
+        <button id="assistantFab" type="button" class="assistantFab" aria-label="Open commands" aria-controls="assistantDrawer" aria-expanded="false" hidden style="display:none">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 0 0-9 9c0 1.5.37 2.92 1.02 4.16L3 21l4.94-1a9 9 0 1 0 4.06-17zm-3.5 8.25h7a.75.75 0 1 1 0 1.5h-7a.75.75 0 1 1 0-1.5zm0-3h7a.75.75 0 1 1 0 1.5h-7a.75.75 0 1 1 0-1.5z"/></svg>
           <span class="assistantFabLabel">Ask</span>
         </button>
         <div id="assistantScrim" class="assistantScrim" hidden></div>
-        <aside id="assistantDrawer" class="assistantDrawer" aria-label="Assistant" aria-hidden="true">
+        <aside id="assistantDrawer" class="assistantDrawer" aria-label="Commands" aria-hidden="true">
           <header class="assistantDrawerHeader">
             <div class="assistantDrawerTitle">
               <span class="assistantAvatar" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a4 4 0 0 1 4 4v1h.5A2.5 2.5 0 0 1 19 9.5V11a7 7 0 0 1-14 0V9.5A2.5 2.5 0 0 1 7.5 7H8V6a4 4 0 0 1 4-4zm-2 17h4v3h-4z"/></svg>
               </span>
               <div>
-                <strong>Assistant</strong>
-                <span class="assistantSubtitle">Network construction &amp; routing copilot</span>
+                <strong>Commands</strong>
+                <span class="assistantSubtitle">Type what to show, rank or route</span>
               </div>
             </div>
-            <button id="assistantCloseBtn" type="button" class="assistantCloseBtn" aria-label="Close assistant">×</button>
+            <button id="assistantCloseBtn" type="button" class="assistantCloseBtn" aria-label="Close commands">×</button>
           </header>
           <div id="chatLog" class="chatLog"></div>
           <div class="chatComposer">
-            <textarea id="chatInput" rows="3" spellcheck="false" placeholder="Ask the copilot (e.g. analyze a network &amp; rank monocyte drug targets) · or a direct command: top 10 WIPER2 edges · plan trip A to F"></textarea>
+            <textarea id="chatInput" rows="3" spellcheck="false" placeholder="top 10 WIPER2 edges · plan trip A to F · rank the nodes of this network"></textarea>
             <div class="chatComposerFoot">
               <span class="chatHint">⌘ ⏎ to send</span>
               <button id="chatApplyBtn" type="button">Send</button>

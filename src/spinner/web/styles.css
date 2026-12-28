@@ -1608,6 +1608,7 @@ body.assistantOpen .assistantDrawer { transform: translateX(0); }
 }
 
 .chatMessage {
+  white-space: pre-line;
   border: 1px solid var(--line);
   border-left-width: 2px;
   border-radius: var(--radius);
@@ -1630,7 +1631,7 @@ body.assistantOpen .assistantDrawer { transform: translateX(0); }
 }
 
 .chatMessage.agent::before {
-  content: "agent";
+  content: "SPINNER";
   display: block;
   margin-bottom: 4px;
   font-family: var(--font-mono);
