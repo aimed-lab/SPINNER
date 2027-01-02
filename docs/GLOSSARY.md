@@ -115,12 +115,14 @@ A rail action that re-runs the force-directed layout to untangle the current map
 
 ### UFC
 The WIPER ranking **score** an edge receives (the engine's `ufc` field, as
-opposed to its probabilistic weight). Choose **Edge value → UFC** to display it.
+opposed to its weight). Choose **Edge value → UFC** to display it.
 Contrast **W**.
 
 ### W (final weight)
-The WIPER engine's final **probabilistic weight** for an edge (as opposed to its
-UFC ranking score). Choose **Edge value → W** to display it.
+The WIPER engine's final **weight** for an edge (as opposed to its UFC ranking
+score). Unlike the weight you put in, it is not a probability: most values are
+above 1, and they compare only within one network. The trip planner uses it as a
+share of the network's largest. Choose **Edge value → W** to display it.
 
 ### Weighted degree (`weightedDegree`)
 The sum of the weights of a node's incident edges. An input to WINNER.

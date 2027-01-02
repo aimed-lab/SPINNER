@@ -76,7 +76,7 @@ science and data contract), and the [Integration & API guide](docs/INTEGRATION.m
 ### Directions & route planning
 - Maps-style directions card slides down from beneath the search bar with **Hops · Raw · W1 · W2** mode tabs (blue underline on active mode).
 - From / to inputs flank a vertical rail (origin dot → dotted line → destination square) with a circular swap button; routes auto-compute as inputs change.
-- Probabilistic edge weights are −log-converted for path-cost summation; selected route highlights in red, with non-route edges, nodes, and labels dimmed.
+- Raw weights are probabilities and WIPER weights count as a share of the network's largest; both are −log-converted for path-cost summation; selected route highlights in red, with non-route edges, nodes, and labels dimmed.
 - The viewport auto-fits the highlighted path within the unobstructed right side of the canvas.
 
 ### Network display settings

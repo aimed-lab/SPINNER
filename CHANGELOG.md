@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.156 - 2027-01-02
+
+Trips follow the strong interactions.
+
+- **Directions by W1 and W2 follow the scores.** By W1 you got the route with the fewest steps,
+  whatever the scores; by W2 mostly so, among the edges W2 gives a weight. A WIPER weight is an
+  amount of traffic and mostly above 1, but the planner read it as a probability and cut it off
+  at 1, so most edges looked alike. It now takes each weight as a share of the largest in your
+  network. A route can have more steps than before, along stronger edges.
+- **Clearer numbers.** In W1 and W2 each step shows its strength (1 is the network's strongest
+  edge) and its WIPER weight, no longer a "p". Of two equally strong routes you get the shorter.
+- Hops and Raw give the same routes as before, and no score or rank changes.
+
 ## 1.155 - 2027-01-02
 
 SPINNER learns to answer AI tools. Nothing on this page changes.

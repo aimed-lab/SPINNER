@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import itertools
 import json
+import math
+import random
 import re
 import shutil
 import subprocess
@@ -83,19 +86,21 @@ console.log(JSON.stringify([
     assert json.loads(out) == [None, None, 0.4, 1, 0.7, 3, None, None]
 
 
+ROUTE_FUNCTIONS = ("routeTopWeight", "routeStrength", "routeEdgeCost", "routeModeLabel", "bestRoute")
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_route_planner_never_substitutes_a_probability():
     src = WEB_JS.read_text(encoding="utf-8")
-    fns = ("routeProbability", "routeEdgeCost", "routeModeLabel", "bestRoute")
-    script = "\n".join(_js_function(src, n) for n in fns) + """
+    script = "\n".join(_js_function(src, n) for n in ROUTE_FUNCTIONS) + """
 const e = (s, t, raw, w2) => ({ id: s + t, source: s, target: t, rawWeight: raw, wiper1: null, wiper2: w2 === null ? null : { weight: w2 } });
 const state = { routeMode: "wiper2", data: {
   nodes: ["A", "B", "C", "D"].map((id) => ({ id })),
   edges: [e("A", "B", 0.9, 0.5), e("B", "C", 0.8, null), e("C", "D", 0, null), e("A", "C", 0.1, 0.2)] } };
 const r2 = bestRoute("A", "C", "wiper2");
 console.log(JSON.stringify({
-  missing: routeProbability(state.data.edges[1], "wiper2"),
-  zeroRaw: routeProbability(state.data.edges[2], "raw"),
+  missing: routeStrength(state.data.edges[1], "wiper2"),
+  zeroRaw: routeStrength(state.data.edges[2], "raw"),
   missingCost: routeEdgeCost(state.data.edges[1], "wiper2"),
   w2Route: r2 && r2.nodes,
   w2ToD: bestRoute("A", "D", "wiper2"),
@@ -108,6 +113,82 @@ console.log(JSON.stringify({
     assert out["w2Route"] == ["A", "C"]  # B-C has no WIPER2 value, so A-B-C is not available
     assert out["w2ToD"] is None and out["rawToD"] is None  # C-D: no WIPER2 score, raw weight 0
     assert out["rawRoute"] == ["A", "B", "C"]
+
+
+def _routes(networks: list[dict], modes: tuple[str, ...]) -> list[dict]:
+    """The page's own route for every pair of nodes: [network][mode]["A B"] -> nodes."""
+    src = WEB_JS.read_text(encoding="utf-8")
+    script = "\n".join(_js_function(src, n) for n in ROUTE_FUNCTIONS) + """
+const { networks, modes } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const state = { routeMode: "wiper2", data: null };
+console.log(JSON.stringify(networks.map((data) => {
+  state.data = data;
+  const ids = data.nodes.map((n) => n.id);
+  return Object.fromEntries(modes.map((mode) => [mode, Object.fromEntries(ids.flatMap((a) => ids.filter((b) => b > a).map((b) => {
+    const route = bestRoute(a, b, mode);
+    return [`${a} ${b}`, route && route.nodes];
+  })))]));
+})));
+"""
+    done = subprocess.run(["node", "-e", script], input=json.dumps({"networks": networks, "modes": modes}), capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+def _net(*edges: tuple[str, str, float]) -> dict:
+    return {
+        "nodes": [{"id": n} for n in sorted({n for a, b, _ in edges for n in (a, b)})],
+        "edges": [{"id": f"{a} {b}", "source": a, "target": b, "rawWeight": 0.5, "wiper1": None, "wiper2": {"weight": w}} for a, b, w in edges],
+    }
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_route_by_wiper_weights_follows_the_strong_edges():
+    # A WIPER weight is mostly above 1. Capped there, A-C and A-B-C looked alike and the route was the one with the fewest steps.
+    weights = [("A", "B", 40.0), ("B", "C", 50.0), ("A", "C", 2.0)]
+    # Equal edges: nothing to gain from a detour round the ring.
+    ring = [(f"N{i}", f"N{(i + 1) % 6}", 7.0) for i in range(6)]
+    strong, scaled, equal = _routes([_net(*weights), _net(*((a, b, w / 100) for a, b, w in weights)), _net(*ring)], ("wiper2", "hops"))
+    assert strong["wiper2"]["A C"] == ["A", "B", "C"] and strong["hops"]["A C"] == ["A", "C"]
+    assert scaled == strong  # only the weights' proportions count
+    assert equal["wiper2"]["N0 N1"] == ["N0", "N1"] and len(equal["wiper2"]["N0 N2"]) == 3
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_route_is_the_strongest_of_all_on_real_scores():
+    rng = random.Random(7)
+    names = [f"G{i}" for i in range(9)]
+    pairs = [(names[i], names[rng.randrange(i)]) for i in range(1, 9)]
+    pairs += [p for p in itertools.combinations(names, 2) if p not in pairs and p[::-1] not in pairs and rng.random() < 0.25]
+    data = analyze_edges_text("\n".join(f"{a} {b} {rng.uniform(0.2, 0.99):.3f}" for a, b in pairs))
+    weight = {
+        "raw": lambda e: e["rawWeight"],
+        "wiper1": lambda e: e["wiper1"] and e["wiper1"]["weight"],
+        "wiper2": lambda e: e["wiper2"] and e["wiper2"]["weight"],
+    }
+    found = _routes([data], tuple(weight))[0]
+    longer = 0
+    for mode, value in weight.items():
+        links: dict[str, dict[str, float]] = {n: {} for n in names}
+        for e in data["edges"]:
+            if value(e):
+                links[e["source"]][e["target"]] = links[e["target"]][e["source"]] = value(e)
+        top = 1.0 if mode == "raw" else max(w for near in links.values() for w in near.values())
+
+        def strengths(at, goal, seen):
+            if at == goal:
+                yield 1.0, 0
+            for other, w in links[at].items():
+                if other not in seen:
+                    yield from ((w / top * s, n + 1) for s, n in strengths(other, goal, seen | {other}))
+
+        for a, b in itertools.combinations(names, 2):
+            route, every = found[mode][f"{a} {b}"], list(strengths(a, b, {a}))
+            assert bool(route) == bool(every), (mode, a, b)
+            if route:
+                mine = math.prod(links[x][y] / top for x, y in zip(route, route[1:]))
+                assert mine == pytest.approx(max(s for s, _ in every), rel=1e-6), (mode, a, b)
+                longer += mode != "raw" and len(route) - 1 > min(n for _, n in every)
+    assert longer > 5  # the scores decide, not the number of steps
 
 
 def test_failed_analysis_clears_previous_results():
