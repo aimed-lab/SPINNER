@@ -1,4 +1,5 @@
-# Runtime dependencies for the Vercel Python functions (api/analyze.py, api/connector.py).
+# What the Python functions need (api/analyze.py, api/connector.py). Vercel installs `dependencies` of
+# pyproject.toml, not this file: keep the two lists the same (tests/test_connector.py checks).
 # WIPER/WINNER pull numpy, pandas and scipy transitively; numba is NOT required.
 wiper-net @ git+https://github.com/aimed-lab/WIPER.git#subdirectory=python
 winner-net @ git+https://github.com/aimed-lab/WINNER.git#subdirectory=python

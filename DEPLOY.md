@@ -79,8 +79,8 @@ exclude that folder from it.
 ```bash
 vercel --prod
 ```
-First build installs wiper-net/winner-net (+ numpy/pandas/scipy) from
-`requirements.txt`; no numba is used.
+The build installs wiper-net/winner-net (+ numpy/pandas/scipy) and cryptography from
+`dependencies` in `pyproject.toml` (`requirements.txt` repeats the list); no numba is used.
 
 ## 5. Attach the domain
 ```bash

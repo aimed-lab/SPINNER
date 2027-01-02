@@ -7,6 +7,7 @@ import itertools
 import json
 import math
 import os
+import pathlib
 import random
 import subprocess
 import sys
@@ -266,3 +267,14 @@ def test_a_fault_is_noted_without_what_was_asked(monkeypatch, capsys):
     assert status == 500 and "SECRETNAME" not in json.dumps(body)
     err = capsys.readouterr().err
     assert "read_guide failed (FileNotFoundError)" in err and "SECRETNAME" not in err
+
+
+def test_vercel_installs_what_the_address_needs():
+    # Vercel reads pyproject.toml. A package named only in requirements.txt is missing there, and the
+    # address can't start.
+    tomllib = pytest.importorskip("tomllib")
+    root = pathlib.Path(__file__).resolve().parents[1]
+    installed = tomllib.loads((root / "pyproject.toml").read_text())["project"]["dependencies"]
+    listed = [line.strip() for line in (root / "requirements.txt").read_text().splitlines()]
+    assert sorted(installed) == sorted(line for line in listed if line and not line.startswith("#"))
+    assert any(line.startswith("cryptography") for line in installed)
