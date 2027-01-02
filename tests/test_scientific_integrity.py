@@ -191,6 +191,14 @@ def test_a_route_is_the_strongest_of_all_on_real_scores():
     assert longer > 5  # the scores decide, not the number of steps
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_small_strength_is_never_shown_as_zero():
+    src = WEB_JS.read_text(encoding="utf-8")
+    script = _js_function(src, "fmt") + _js_function(src, "fmtShare") + "console.log(JSON.stringify([2.34e-7, 0.0004, 0.25, 1, 0, null].map(fmtShare)))"
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == ["2.3e-7", "4.0e-4", "0.250", "1.000", "0.000", "-"]
+
+
 def test_failed_analysis_clears_previous_results():
     src = WEB_JS.read_text(encoding="utf-8")
     analyze = _js_function(src, "analyze")

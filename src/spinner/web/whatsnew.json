@@ -1,8 +1,13 @@
 {
- "version": "1.156",
+ "version": "1.157",
  "date": "2027-01-02",
  "generated": "2027-01-02",
  "entries": [
+  {
+   "version": "1.157",
+   "date": "2027-01-02",
+   "body": "Small strengths on a trip are readable.\n\n- **Trips through a large network** showed a total of 0.000, because the strengths of many steps\n  multiply to a small number. It now reads, for example, 2.3e-7. Routes stay as they were."
+  },
   {
    "version": "1.156",
    "date": "2027-01-02",
@@ -57,11 +62,6 @@
    "version": "1.146",
    "date": "2026-12-15",
    "body": "Fixed: node names from a shared network can no longer run script in the page.\n\n- An edge's node names in the results table and in the selection details were\n  written into the page without escaping, so a network opened from a crafted\n  link (`#data=`, `#edges=`, `?edges=`) could run script in SPINNER's page.\n  They are escaped now, as node names already were elsewhere."
-  },
-  {
-   "version": "1.145",
-   "date": "2026-12-01",
-   "body": "Developer keys can also live in one variable per partner.\n\n- Besides `SPINNER_API_KEYS`, the key check now reads every variable named\n  `SPINNER_API_KEYS_<NAME>` (same `key`, `key:label` or `key:label:YYYY-MM-DD`\n  format). A partner such as SDD Targets gets `SPINNER_API_KEYS_SDD_TARGETS`, so\n  adding or revoking that partner never means retyping the shared list, which\n  Vercel cannot show once it is stored as a sensitive variable."
   }
  ]
 }
