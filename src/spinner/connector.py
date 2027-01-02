@@ -199,7 +199,7 @@ def find_route(args: dict, _ctx: Any = None) -> dict:
     if start == end:
         raise Say("Give two different nodes.")
     # By weight: the path whose interactions are most likely all there, if each is independent. SPINNER's page also plans by WIPER weights.
-    # Those aren't probabilities: most are above 1, where the page caps them, so a route by them is mostly one with the fewest steps.
+    # Those aren't probabilities: the page takes each as a share of the network's largest (routeStrength in web/app.js).
     cost: Callable[[float], float] = (lambda w: -math.log(w)) if by == "weight" else (lambda _w: 1.0)
     best, back, queue = {start: (0.0, 0)}, {}, [((0.0, 0), start)]
     while queue:

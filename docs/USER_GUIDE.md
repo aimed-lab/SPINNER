@@ -220,6 +220,14 @@ Trace a path between two molecules along **scored** edges.
 - **Starting node** / **Destination node** — pick the endpoints (with a **swap**
   button).
 - **Path scoring** — which metric the route optimizes over.
+  - **Hops**: the fewest steps.
+  - **Raw**: the highest product of the edges' weights, which are probabilities.
+  - **W1**, **W2**: the highest product of the edges' *strengths*. A strength is
+    the edge's WIPER1 or WIPER2 weight (**W**) as a share of the largest in this
+    network, so the strongest edge has 1. It is not a probability, and strengths
+    of two networks don't compare.
+- A strong route can have more steps than the shortest one. Of two equally strong
+  routes you get the one with fewer steps.
 - The route is computed over edges that have a positive value in the selected
   mode. Edges with **no** value in that mode are **not** traversable — SPINNER
   never assigns a fallback probability to make a scoreless edge routable.

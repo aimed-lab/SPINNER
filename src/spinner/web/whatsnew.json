@@ -1,8 +1,13 @@
 {
- "version": "1.155",
+ "version": "1.156",
  "date": "2027-01-02",
  "generated": "2027-01-02",
  "entries": [
+  {
+   "version": "1.156",
+   "date": "2027-01-02",
+   "body": "Trips follow the strong interactions.\n\n- **Directions by W1 and W2 follow the scores.** By W1 you got the route with the fewest steps,\n  whatever the scores; by W2 mostly so, among the edges W2 gives a weight. A WIPER weight is an\n  amount of traffic and mostly above 1, but the planner read it as a probability and cut it off\n  at 1, so most edges looked alike. It now takes each weight as a share of the largest in your\n  network. A route can have more steps than before, along stronger edges.\n- **Clearer numbers.** In W1 and W2 each step shows its strength (1 is the network's strongest\n  edge) and its WIPER weight, no longer a \"p\". Of two equally strong routes you get the shorter.\n- Hops and Raw give the same routes as before, and no score or rank changes."
+  },
   {
    "version": "1.155",
    "date": "2027-01-02",
@@ -57,11 +62,6 @@
    "version": "1.145",
    "date": "2026-12-01",
    "body": "Developer keys can also live in one variable per partner.\n\n- Besides `SPINNER_API_KEYS`, the key check now reads every variable named\n  `SPINNER_API_KEYS_<NAME>` (same `key`, `key:label` or `key:label:YYYY-MM-DD`\n  format). A partner such as SDD Targets gets `SPINNER_API_KEYS_SDD_TARGETS`, so\n  adding or revoking that partner never means retyping the shared list, which\n  Vercel cannot show once it is stored as a sensitive variable."
-  },
-  {
-   "version": "1.144",
-   "date": "2026-11-27",
-   "body": "Rate limiter also reads Vercel KV / Upstash integration env names.\n\n- Vercel's Upstash (KV) integration injects `KV_REST_API_URL` / `KV_REST_API_TOKEN`\n  (the same Upstash REST endpoint + token) rather than `UPSTASH_REDIS_REST_*`.\n  `_check_rate` now accepts either, so rate limiting turns on automatically when\n  the Upstash store is connected through Vercel. Still fails open if neither is set."
   }
  ]
 }

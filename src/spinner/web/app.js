@@ -1524,31 +1524,45 @@ function findNodeId(value) {
   return insensitive ? insensitive.id : null;
 }
 
-// Probability used for routing, or null when the selected mode has no
-// positive value for this edge (engine not computed, zero-weight edge, ...).
-// Such edges are not traversable in that mode: no default probability is
-// substituted. (Values >= 1 are capped just below 1 so -log p stays > 0.)
-function routeProbability(edge, mode) {
+// The largest value of an engine's weight in this network, over its edges.
+function routeTopWeight(engine) {
+  if (routeTopWeight.data !== state.data) {
+    routeTopWeight.data = state.data;
+    routeTopWeight.top = {};
+  }
+  const known = routeTopWeight.top;
+  if (!(engine in known)) {
+    known[engine] = state.data.edges.reduce((top, edge) => {
+      const w = edge[engine] ? Number(edge[engine].weight) : NaN;
+      return w > top && Number.isFinite(w) ? w : top;
+    }, 0);
+  }
+  return known[engine];
+}
+
+// What a route multiplies, above 0 and at most 1, or null when the selected
+// mode has no positive value for this edge (engine not computed, zero-weight
+// edge, ...). Such edges are not traversable in that mode: no default value is
+// substituted.
+// Raw: the edge's weight, a probability (capped just below 1).
+// WIPER1, WIPER2: the edge's WIPER weight as a share of the network's largest.
+// A WIPER weight is an amount of traffic, not a probability: most are above 1.
+// Capping those at 1 made them all alike, and the route the one with the
+// fewest steps.
+function routeStrength(edge, mode) {
   // Use the WIPER weight W rather than the unbounded UFC `score`.
-  let p;
-  if (mode === "raw") p = edge.rawWeight;
-  else if (mode === "wiper1") p = edge.wiper1 ? edge.wiper1.weight : null;
-  else if (mode === "wiper2") p = edge.wiper2 ? edge.wiper2.weight : null;
-  else p = edge.rawWeight;
-  if (p === null || p === undefined) return null;
-  p = Number(p);
-  if (!Number.isFinite(p) || p <= 0) return null;
-  return Math.min(0.999999, p);
+  const engine = mode === "wiper1" || mode === "wiper2" ? mode : null;
+  const value = engine ? (edge[engine] ? edge[engine].weight : null) : edge.rawWeight;
+  if (value === null || value === undefined) return null;
+  const w = Number(value);
+  if (!Number.isFinite(w) || w <= 0) return null;
+  return engine ? w / routeTopWeight(engine) : Math.min(0.999999, w);
 }
 
 function routeEdgeCost(edge, mode) {
   if (mode === "hops") return 1;
-  const p = routeProbability(edge, mode);
-  return p === null ? null : -Math.log(p);
-}
-
-function routeStrength(edge) {
-  return routeProbability(edge, state.routeMode || "wiper2");
+  const strength = routeStrength(edge, mode);
+  return strength === null ? null : -Math.log(strength);
 }
 
 function bestRoute(sourceId, targetId, mode) {
@@ -1559,8 +1573,10 @@ function bestRoute(sourceId, targetId, mode) {
     if (!graph.has(edge.source) || !graph.has(edge.target)) return;
     const cost = routeEdgeCost(edge, mode);
     if (cost === null) return; // no value in this mode: not traversable
-    graph.get(edge.source).push({ node: edge.target, edge, cost });
-    graph.get(edge.target).push({ node: edge.source, edge, cost });
+    // The strongest WIPER edge costs nothing, so of two routes that are equally
+    // strong a hair's weight per step picks the shorter one.
+    graph.get(edge.source).push({ node: edge.target, edge, cost: cost + 1e-9 });
+    graph.get(edge.target).push({ node: edge.source, edge, cost: cost + 1e-9 });
   });
   const distances = new Map(state.data.nodes.map((node) => [node.id, Infinity]));
   const previous = new Map();
@@ -1602,9 +1618,9 @@ function bestRoute(sourceId, targetId, mode) {
     nodes.unshift(current);
   }
   const totalCost = edges.reduce((sum, edge) => sum + routeEdgeCost(edge, mode), 0);
-  const totalProbability = edges.reduce((prod, edge) => prod * routeProbability(edge, mode), 1);
-  const averageStrength = edges.reduce((sum, edge) => sum + routeProbability(edge, mode), 0) / Math.max(1, edges.length);
-  return { sourceId, targetId, nodes, edges, totalCost, totalProbability, averageStrength, mode };
+  const totalStrength = edges.reduce((prod, edge) => prod * routeStrength(edge, mode), 1);
+  const averageStrength = edges.reduce((sum, edge) => sum + routeStrength(edge, mode), 0) / Math.max(1, edges.length);
+  return { sourceId, targetId, nodes, edges, totalCost, totalStrength, averageStrength, mode };
 }
 
 function routeModeLabel(mode) {
@@ -1620,20 +1636,27 @@ function renderRouteDirections(route) {
   if (!route) { panel.hidden = true; panel.innerHTML = ""; return; }
   const mode = route.mode || "wiper2";
   const totalCost = Number(route.totalCost) || 0;
-  const totalProb = Number(route.totalProbability) || 0;
+  const total = Number(route.totalStrength) || 0;
+  const wiper = mode === "wiper1" || mode === "wiper2";
   const summaryRight = mode === "hops"
     ? `${route.edges.length} hop${route.edges.length === 1 ? "" : "s"}`
-    : `\u03A3 \u2212log p ${fmt(totalCost)} \u00B7 \u220F p ${fmt(totalProb)}`;
+    : wiper
+      ? `\u220F strength ${fmt(total)}`
+      : `\u03A3 \u2212log p ${fmt(totalCost)} \u00B7 \u220F p ${fmt(total)}`;
   const legs = route.edges.map((edge, i) => {
     const from = route.nodes[i];
     const to = route.nodes[i + 1];
-    const p = routeProbability(edge, mode);
-    const cost = routeEdgeCost(edge, mode);
+    const p = routeStrength(edge, mode);
+    const meta = mode === "hops"
+      ? "1 hop"
+      : wiper
+        ? `strength ${fmt(p)} \u00B7 W ${fmt(edge[mode].weight)}`
+        : `p ${fmt(p)} \u00B7 \u2212log p ${fmt(routeEdgeCost(edge, mode))}`;
     return `<li class="routeLeg">
       <span class="legIndex">${i + 1}</span>
       <div class="legBody">
         <div class="legPath"><strong>${escapeHtml(from)}</strong><span class="legArrow">\u2192</span><strong>${escapeHtml(to)}</strong></div>
-        <div class="legMeta">${mode === "hops" ? "1 hop" : `p ${fmt(p)} \u00B7 \u2212log p ${fmt(cost)}`}</div>
+        <div class="legMeta">${meta}</div>
       </div>
     </li>`;
   }).join("");
@@ -1645,7 +1668,8 @@ function renderRouteDirections(route) {
       </div>
       <div class="routeStat">${escapeHtml(summaryRight)}</div>
     </header>
-    <ol class="routeLegs">${legs}</ol>`;
+    <ol class="routeLegs">${legs}</ol>
+    ${wiper ? `<p class="routeNote">Strength is an edge's ${escapeHtml(routeModeLabel(mode))} weight (W) as a share of the largest in this network.</p>` : ""}`;
   panel.hidden = false;
 }
 
@@ -1654,7 +1678,7 @@ function routeSummary(route) {
   const legs = route.edges.map((edge, index) => {
     const from = route.nodes[index];
     const to = route.nodes[index + 1];
-    return `${from}-${to} p ${fmt(routeProbability(edge, mode))}`;
+    return `${from}-${to} ${mode === "wiper1" || mode === "wiper2" ? "strength" : "p"} ${fmt(routeStrength(edge, mode))}`;
   });
   return `Trip ${route.sourceId} to ${route.targetId}: ${route.nodes.join(" -> ")}. ${route.edges.length} leg${route.edges.length === 1 ? "" : "s"}; average ${routeModeLabel(mode)} strength ${fmt(route.averageStrength)}. Legs: ${legs.join("; ")}.`;
 }
@@ -1699,7 +1723,7 @@ function planTrip(sourceValue, targetValue) {
     state.plannedRoute = null;
     render();
     const mode = state.routeMode || "wiper2";
-    const unscored = mode === "hops" ? 0 : state.data.edges.filter((edge) => routeProbability(edge, mode) === null).length;
+    const unscored = mode === "hops" ? 0 : state.data.edges.filter((edge) => routeStrength(edge, mode) === null).length;
     const why = unscored ? ` ${unscored} edge(s) have no positive ${routeModeLabel(mode)} value and cannot be traversed in this mode.` : "";
     addChatMessage("agent", `No connected route found between ${sourceId} and ${targetId} using ${routeModeLabel(mode)}.${why}`);
     return false;
