@@ -13,6 +13,9 @@ answer: never let people on without a limit. Don't show what an action uses, or 
 Here that is `src/spinner/sdd_network.py`: the visitor limits and whether an admin paused SPINNER, both
 read from the console. SPARCq has the same file: change both.
 
+AI tools reach SPINNER through SDD Console's connector (`src/spinner/connector.py`): tools there only
+read. `src/spinner/sdd_connector.py` is a copy from aimed-lab/sdd-console's `docs/kit`: never edit it here.
+
 SPINNER has no sign-in, no AI and uses no credits. Before adding anything that does, give it SDD sign-in,
 know people by their Keycloak `sub`, never by email, and spend through SDD Console before each such
 action (`docs/kit/sdd-credits.ts` in aimed-lab/sdd-console is the helper to follow).

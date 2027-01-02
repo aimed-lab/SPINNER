@@ -5,6 +5,10 @@
     "api/analyze.py": {
       "maxDuration": 60,
       "memory": 1024
+    },
+    "api/connector.py": {
+      "maxDuration": 60,
+      "memory": 1024
     }
   }
 }

@@ -1,8 +1,13 @@
 {
- "version": "1.154",
- "date": "2026-12-27",
- "generated": "2026-12-27",
+ "version": "1.155",
+ "date": "2027-01-02",
+ "generated": "2027-01-02",
  "entries": [
+  {
+   "version": "1.155",
+   "date": "2027-01-02",
+   "body": "SPINNER learns to answer AI tools. Nothing on this page changes.\n\n- **An address for SDD's connector.** An AI tool that someone connected to SDD Console can\n  send SPINNER a network and get the WIPER1, WIPER2 and WINNER ranks back, find a route in it\n  and read the guides. The ranks are the ones this page gives. It is being tried out first\n  and isn't open to everyone yet.\n- Only SDD Console can call it, for people SPINNER is open to. It keeps no network."
+  },
   {
    "version": "1.154",
    "date": "2026-12-27",
@@ -57,11 +62,6 @@
    "version": "1.144",
    "date": "2026-11-27",
    "body": "Rate limiter also reads Vercel KV / Upstash integration env names.\n\n- Vercel's Upstash (KV) integration injects `KV_REST_API_URL` / `KV_REST_API_TOKEN`\n  (the same Upstash REST endpoint + token) rather than `UPSTASH_REDIS_REST_*`.\n  `_check_rate` now accepts either, so rate limiting turns on automatically when\n  the Upstash store is connected through Vercel. Still fails open if neither is set."
-  },
-  {
-   "version": "1.143",
-   "date": "2026-11-27",
-   "body": "Developer API keys can now carry an enforced expiry date.\n\n- A `SPINNER_API_KEYS` entry may be `key`, `key:label`, or\n  `key:label:YYYY-MM-DD`. Past the date, the key is rejected with HTTP 401\n  (`X-API-Key-Status: expired:<date>`) instead of granting unlimited access;\n  the holder can drop the header to use the open rate-limited tier, or get a\n  renewed key. A malformed date is ignored (the key keeps working) so a typo\n  can never lock everyone out. Keys with no date never expire (e.g. the owner\n  master key)."
   }
  ]
 }
