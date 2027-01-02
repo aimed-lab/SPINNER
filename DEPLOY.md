@@ -66,6 +66,15 @@ never commit them; they live only in Vercel env vars.
 its own part of the SDD network policy, such as being paused by an admin. Without
 them it still follows the visitor limits, which anyone may read.
 
+With them SPINNER also answers AI tools through the SDD connector, `POST /api/connector`
+(`api/connector.py`, tools in `src/spinner/connector.py`): the console signs each call for
+`https://spinner.smartdrugdiscovery.org/api/connector` alone, and SPINNER asks it whether the
+person may use SPINNER. Without them everybody gets a 503 there, and at
+any other address every call gets a 401. It is set up in SDD Console under Admin › AI tools.
+`src/spinner/sdd_connector.py` is a copy of `docs/kit/sdd_connector.py` in
+aimed-lab/sdd-console: change it there. The function reads the guides in `docs/`, so don't
+exclude that folder from it.
+
 ## 4. Deploy
 ```bash
 vercel --prod

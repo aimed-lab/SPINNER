@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spinner-net"
-version = "1.154"
+version = "1.155"
 description = "network SPINNER: Seeded Protein Interaction Network Neighborhood Expansion and Ranking"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "cryptography>=42"]
 
 [project.scripts]
 spinner = "spinner.webapp:main"

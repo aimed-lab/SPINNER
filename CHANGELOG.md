@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.155 - 2027-01-02
+
+SPINNER learns to answer AI tools. Nothing on this page changes.
+
+- **An address for SDD's connector.** An AI tool that someone connected to SDD Console can
+  send SPINNER a network and get the WIPER1, WIPER2 and WINNER ranks back, find a route in it
+  and read the guides. The ranks are the ones this page gives. It is being tried out first
+  and isn't open to everyone yet.
+- Only SDD Console can call it, for people SPINNER is open to. It keeps no network.
+
 ## 1.154 - 2026-12-27
 
 Readable labels on crowded networks.
