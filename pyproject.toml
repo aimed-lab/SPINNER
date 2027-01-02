@@ -26,10 +26,13 @@ classifiers = [
 dependencies = [
     "wiper-net @ git+https://github.com/aimed-lab/WIPER.git#subdirectory=python",
     "winner-net @ git+https://github.com/aimed-lab/WINNER.git#subdirectory=python",
+    # The SDD connector checks SDD Console's signature with it. Vercel installs from this list, not from
+    # requirements.txt.
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "cryptography>=42"]
+dev = ["pytest>=7"]
 
 [project.scripts]
 spinner = "spinner.webapp:main"
