@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.157 - 2027-01-02
+
+Small strengths on a trip are readable.
+
+- **Trips through a large network** showed a total of 0.000, because the strengths of many steps
+  multiply to a small number. It now reads, for example, 2.3e-7. Routes stay as they were.
+
 ## 1.156 - 2027-01-02
 
 Trips follow the strong interactions.

@@ -152,6 +152,12 @@ function fmt(value, digits = 3) {
   return Number(value).toFixed(digits);
 }
 
+// A share or a probability: a small one as 2.3e-7, never as 0.000.
+function fmtShare(value) {
+  const v = Number(value);
+  return v > 0 && v < 0.001 ? v.toExponential(1) : fmt(value);
+}
+
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -1641,8 +1647,8 @@ function renderRouteDirections(route) {
   const summaryRight = mode === "hops"
     ? `${route.edges.length} hop${route.edges.length === 1 ? "" : "s"}`
     : wiper
-      ? `\u220F strength ${fmt(total)}`
-      : `\u03A3 \u2212log p ${fmt(totalCost)} \u00B7 \u220F p ${fmt(total)}`;
+      ? `\u220F strength ${fmtShare(total)}`
+      : `\u03A3 \u2212log p ${fmt(totalCost)} \u00B7 \u220F p ${fmtShare(total)}`;
   const legs = route.edges.map((edge, i) => {
     const from = route.nodes[i];
     const to = route.nodes[i + 1];
@@ -1650,7 +1656,7 @@ function renderRouteDirections(route) {
     const meta = mode === "hops"
       ? "1 hop"
       : wiper
-        ? `strength ${fmt(p)} \u00B7 W ${fmt(edge[mode].weight)}`
+        ? `strength ${fmtShare(p)} \u00B7 W ${fmt(edge[mode].weight)}`
         : `p ${fmt(p)} \u00B7 \u2212log p ${fmt(routeEdgeCost(edge, mode))}`;
     return `<li class="routeLeg">
       <span class="legIndex">${i + 1}</span>
@@ -1678,7 +1684,7 @@ function routeSummary(route) {
   const legs = route.edges.map((edge, index) => {
     const from = route.nodes[index];
     const to = route.nodes[index + 1];
-    return `${from}-${to} ${mode === "wiper1" || mode === "wiper2" ? "strength" : "p"} ${fmt(routeStrength(edge, mode))}`;
+    return `${from}-${to} ${mode === "wiper1" || mode === "wiper2" ? "strength" : "p"} ${fmtShare(routeStrength(edge, mode))}`;
   });
   return `Trip ${route.sourceId} to ${route.targetId}: ${route.nodes.join(" -> ")}. ${route.edges.length} leg${route.edges.length === 1 ? "" : "s"}; average ${routeModeLabel(mode)} strength ${fmt(route.averageStrength)}. Legs: ${legs.join("; ")}.`;
 }
